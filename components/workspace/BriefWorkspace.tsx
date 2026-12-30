@@ -8,12 +8,14 @@ import { createPendingSave, parsePendingSave, PENDING_SAVE_KEY } from "../../lib
 import type { SupabaseConfig } from "../../lib/supabase/config";
 import { getSupabaseConfig } from "../../lib/supabase/config";
 import { createSupabaseBrowserClient } from "../../lib/supabase/client";
+import type { AnalysisResult } from "../../lib/analysis/types";
+import { validateAnalysisOutput } from "../../lib/analysis/validation";
 
 const exampleRequest = requestFixtures.find(
   (fixture) => fixture.id === "incomplete-project-request",
 )?.request;
 
-type ReviewMode = "empty" | "sample";
+type ReviewMode = "empty" | "sample" | "analysis";
 
 type WorkspaceUser = {
   id: string;
@@ -88,6 +90,7 @@ function StatusPill({
 export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
   const [request, setRequest] = useState("");
   const [reviewMode, setReviewMode] = useState<ReviewMode>("empty");
+  const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
   const [notice, setNotice] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [currentUser, setCurrentUser] = useState<WorkspaceUser | null>(initialUser);
@@ -102,8 +105,8 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
   const [savedBriefsLoading, setSavedBriefsLoading] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const pendingSaveProcessed = useRef(false);
+  const analysisRunId = useRef(0);
   const saveDialogRef = useRef<HTMLElement | null>(null);
-  const timeoutRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!saveDialogOpen || !saveDialogRef.current) return;
@@ -306,41 +309,78 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
     };
   }, [savedBriefsOpen, currentUser]);
 
-  useEffect(
-    () => () => {
-      if (timeoutRef.current !== null) {
-        window.clearTimeout(timeoutRef.current);
-      }
-    },
-    [],
-  );
-
   function loadExample() {
+    analysisRunId.current += 1;
+    setIsLoading(false);
     setRequest(exampleRequest ?? "");
+    setAnalysisResult(null);
     setReviewMode("sample");
     setNotice("");
   }
 
   function handleRequestChange(value: string) {
+    analysisRunId.current += 1;
+    setIsLoading(false);
     setRequest(value);
+    setAnalysisResult(null);
     setReviewMode("empty");
     setNotice("");
   }
 
-  function handleAnalyze() {
+  async function handleAnalyze() {
     if (!request.trim()) {
       setNotice("Paste a project request before starting a review.");
       return;
     }
 
+    const runId = ++analysisRunId.current;
+    const sourceText = request;
     setIsLoading(true);
+    setAnalysisResult(null);
+    setReviewMode("empty");
     setNotice("");
-    timeoutRef.current = window.setTimeout(() => {
-      setIsLoading(false);
-      setNotice(
-        "The analysis service is not connected yet. No text was processed or saved.",
-      );
-    }, 450);
+    try {
+      const response = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sourceText }),
+      });
+      if (runId !== analysisRunId.current) return;
+      if (!response.ok) {
+        setNotice(
+          await readApiError(response, "The request could not be analyzed."),
+        );
+        return;
+      }
+      const body: unknown = await response.json();
+      if (runId !== analysisRunId.current) return;
+      if (
+        typeof body !== "object" ||
+        body === null ||
+        !("analysis" in body)
+      ) {
+        setNotice("The analysis response was invalid. Please try again.");
+        return;
+      }
+      const checked = validateAnalysisOutput(body.analysis, sourceText);
+      if (!checked.valid) {
+        setNotice("The analysis response failed validation. Please try again.");
+        return;
+      }
+      setAnalysisResult(checked.value);
+      setReviewMode("analysis");
+      if (checked.warnings.length) {
+        setNotice(
+          "Some findings could not be verified and were downgraded to Unclear.",
+        );
+      }
+    } catch {
+      if (runId === analysisRunId.current) {
+        setNotice("The request could not be analyzed because the server could not be reached.");
+      }
+    } finally {
+      if (runId === analysisRunId.current) setIsLoading(false);
+    }
   }
 
   function handleSave() {
@@ -439,7 +479,10 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
       const result = (await response.json()) as {
         brief: { source_text: string };
       };
+      analysisRunId.current += 1;
+      setIsLoading(false);
       setRequest(result.brief.source_text);
+      setAnalysisResult(null);
       setReviewMode("empty");
       setSavedBriefsOpen(false);
       setNotice("Saved request loaded. Review it before sharing.");
@@ -692,12 +735,12 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
             <div className={styles.analyzeRow}>
               <div className={styles.engineNote}>
                 <span className={styles.engineDot} aria-hidden="true" />
-                Analysis engine setup in progress
+                Deterministic checks · no hosted AI
               </div>
               <button
                 className={styles.analyzeButton}
                 type="button"
-                onClick={handleAnalyze}
+                onClick={() => void handleAnalyze()}
                 disabled={isLoading}
               >
                 {isLoading ? (
@@ -736,6 +779,8 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
 
             {reviewMode === "sample" ? (
               <SampleReview />
+            ) : reviewMode === "analysis" && analysisResult ? (
+              <AnalysisReview result={analysisResult} />
             ) : (
               <div className={styles.emptyReview}>
                 <div className={styles.emptyGlyph} aria-hidden="true">
@@ -932,6 +977,96 @@ function SampleReview() {
       <p className={styles.reviewHint}>
         <span aria-hidden="true">↳</span>
         Edit or remove any item before sharing.
+      </p>
+    </div>
+  );
+}
+
+function AnalysisReview({ result }: { result: AnalysisResult }) {
+  const missingCount = result.findings.filter(
+    (finding) => finding.status === "missing",
+  ).length;
+
+  return (
+    <div className={styles.sampleContent} aria-labelledby="review-title">
+      <div className={styles.previewCallout}>
+        <span className={styles.previewIcon} aria-hidden="true">
+          i
+        </span>
+        Deterministic analysis · no hosted AI provider was used.
+      </div>
+
+      <section className={styles.reviewSection} aria-labelledby="details-heading">
+        <div className={styles.sectionTitle}>
+          <h3 id="details-heading">Extracted details</h3>
+          <span>{result.findings.length} items</span>
+        </div>
+        {result.findings.map((finding, index) => (
+          <div className={styles.finding} key={`${finding.category}-${index}`}>
+            <div className={styles.findingTopline}>
+              <StatusPill tone={finding.status}>{finding.status}</StatusPill>
+              <span className={styles.category}>{finding.category}</span>
+            </div>
+            <p className={styles.findingText}>{finding.content}</p>
+            {finding.citations.map((citation) => (
+              <blockquote
+                className={styles.citation}
+                key={`${citation.start}-${citation.end}`}
+              >
+                “{citation.quote}”
+              </blockquote>
+            ))}
+          </div>
+        ))}
+      </section>
+
+      <section className={styles.reviewSection} aria-labelledby="missing-heading">
+        <div className={styles.sectionTitle}>
+          <h3 id="missing-heading">Missing details</h3>
+          <span>{missingCount} fields</span>
+        </div>
+        {missingCount ? (
+          <div className={styles.missingList}>
+            {result.findings
+              .filter((finding) => finding.status === "missing")
+              .map((finding, index) => (
+                <div
+                  className={styles.missingItem}
+                  key={`${finding.category}-${index}`}
+                >
+                  <StatusPill tone="missing">Missing</StatusPill>
+                  <span>{finding.category}</span>
+                </div>
+              ))}
+          </div>
+        ) : (
+          <p className={styles.findingText}>No missing fields were detected.</p>
+        )}
+      </section>
+
+      <section className={styles.reviewSection} aria-labelledby="questions-heading">
+        <div className={styles.sectionTitle}>
+          <h3 id="questions-heading">Ask the client</h3>
+          <span>Prioritized</span>
+        </div>
+        {result.questions.length ? (
+          <ol className={styles.questionList}>
+            {result.questions.map((question, index) => (
+              <li key={`${question.priority}-${question.text}`}>
+                <span className={styles.priority}>
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+                <span>{question.text}</span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className={styles.findingText}>No follow-up questions were generated.</p>
+        )}
+      </section>
+      <p className={styles.reviewHint}>
+        <span aria-hidden="true">↳</span>
+        Deterministic checks are limited; verify every finding and citation.
       </p>
     </div>
   );

@@ -1,6 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { BriefWorkspace } from "./BriefWorkspace";
+import { POST as analyzeRequest } from "../../app/api/analyze/route";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("BriefWorkspace", () => {
   it("loads an explicitly labeled illustrative review from the fixture", () => {
@@ -18,24 +23,30 @@ describe("BriefWorkspace", () => {
     expect(screen.getAllByRole("blockquote")[1]).toHaveTextContent("modern");
   });
 
-  it("clearly reports that analysis is not connected instead of implying success", async () => {
+  it("runs deterministic analysis and displays source-backed results", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((_input, init) =>
+      analyzeRequest(
+        new Request("http://localhost/api/analyze", init),
+      ),
+    );
     render(<BriefWorkspace />);
 
     fireEvent.change(screen.getByLabelText("Paste a project request"), {
-      target: { value: "Build a website." },
+      target: { value: "Build a modern website quickly." },
     });
     fireEvent.click(screen.getByRole("button", { name: /review request/i }));
 
-    expect(screen.getByRole("button", { name: /preparing/i })).toBeInTheDocument();
-
-    await waitFor(() =>
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "The analysis service is not connected yet.",
+    expect(
+      await screen.findByText(
+        "Deterministic analysis · no hosted AI provider was used.",
       ),
-    );
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "No text was processed or saved.",
-    );
+    ).toBeInTheDocument();
+    expect(screen.getByText("website")).toBeInTheDocument();
+    expect(screen.getByText("modern")).toBeInTheDocument();
+    expect(screen.getByText("Missing details")).toBeInTheDocument();
+    expect(
+      screen.getByText("What do you mean by “modern” in this request?"),
+    ).toBeInTheDocument();
   });
 
   it("explains the temporary OAuth save handoff before guest sign-in", () => {

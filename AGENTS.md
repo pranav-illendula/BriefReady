@@ -84,8 +84,8 @@ Adjust this outline only when implementation evidence justifies a change; record
 |---|---|---|---|
 | 0 | Project baseline and requirements | Complete | None |
 | 1 | Application scaffold and design system | Complete | Phase 0 approval received |
-| 2 | Supabase authentication and persistence | Complete; live project setup pending | Phase 1 approval received |
-| 3 | Request analysis and structured extraction | Pending | Phase 0 approval |
+| 2 | Supabase authentication and persistence | Complete; application-level OAuth testing pending | Phase 1 approval received |
+| 3 | Request analysis and structured extraction | Complete; Phase 4 awaits approval | Phase 0 approval |
 | 4 | OpenAI and Gemini providers | Pending | Phase 3 |
 | 5 | Editable brief, questions, and export | Pending | Phases 1 and 3 |
 | 6 | Optional browser WebGPU local AI | Pending | Phase 3 |
@@ -125,7 +125,7 @@ Adjust this outline only when implementation evidence justifies a change; record
 
 **Exit checks:** RLS isolates users' records; anonymous workspace use remains available; an explicit Save action explains the upload, prompts Google sign-in for guests, and stores the chosen brief. Authenticated users can list, load, delete briefs, sign out, and request account deletion. The OAuth pending-save handoff is limited to 10 minutes in `sessionStorage`.
 
-**Status:** Implementation complete; live Supabase/OAuth verification awaits project configuration. Phase 3 has not started and requires explicit user approval.
+**Status:** Implementation complete; user reports Supabase and Google dashboard configuration is complete. Application-level OAuth, session, RLS, and persistence verification remains pending.
 
 ## Phase 3 - Request Analysis and Structured Extraction
 
@@ -133,9 +133,9 @@ Adjust this outline only when implementation evidence justifies a change; record
 
 **Entry:** Phase 1 completion reported; user approval required.
 
-**Exit checks:** Strict schema and source-offset checks prevent unsupported Confirmed items; deterministic fixtures complete without an AI provider.
+**Exit checks:** Strict schema and source-offset checks prevent unsupported Confirmed items; deterministic fixtures complete without an AI provider. Hosted-mode PII scanning uses patterns plus named-entity recognition, makes no anonymization guarantee, and requires additional consent rather than returning unredacted text after scanner failure.
 
-**Status:** Pending.
+**Status:** Complete; explicit user approval is required before Phase 4.
 
 ## Phase 4 - OpenAI and Gemini Providers
 
@@ -217,8 +217,18 @@ For each phase, add a completion summary here only after its exit checks pass. K
 - **Delivered:** Google OAuth callback exchange; verified session claims for protected API operations; RLS-backed, user-owned brief create/list/read/delete; explicit save confirmation; guest OAuth save handoff limited to 10 minutes in `sessionStorage`; idempotent handoff saves; sign-out; and account deletion with cascading database relationships. Mutations enforce same-origin requests, private API responses are non-cacheable, and application logs exclude request text.
 - **Verification:** `npm test` (8 passed), `npm run lint`, `npx tsc --noEmit`, and `npm run build` passed. Local browser verification confirmed the save dialog clearly discloses the pending upload and unavailable Supabase state; mobile layout was checked without horizontal overflow.
 - **Deviations:** Account deletion requires the optional server-only `SUPABASE_SERVICE_ROLE_KEY`; configuration steps are documented in the README.
-- **Unresolved risks:** No Supabase project URL/keys or CLI are available in this workspace. The SQL migration has not been applied to a live database, and real Google OAuth, RLS isolation, database operations, and account deletion remain unverified until project configuration is supplied.
+- **Unresolved risks:** User reports the migration was applied and Google OAuth configured, but the app-level sign-in/callback/session flow, RLS isolation, database operations, and account deletion have not been tested.
+- **Configuration handoff:** User reports the `BriefReady` Supabase project and Google provider are configured, the migration and expected tables are present, and the project URL/publishable key are in `.env.local`. Google sign-in has not been tested. `.env.local` is ignored by Git; its contents were not inspected.
 - **Next:** Stop at the phase gate. Do not begin Phase 3 until the user explicitly approves it.
+
+### Phase 3 - Request Analysis and Structured Extraction
+
+- **Files:** `lib/analysis/` contracts, deterministic extraction and validation; `lib/pii/hosted-redaction.ts`; `/api/analyze` and focused API/unit tests; workspace analysis rendering and tests; README and this phase log.
+- **Delivered:** Anonymous deterministic analysis for deliverables, explicit pages/features, dates, content ownership, vague requirements, missing fields, and prioritized questions. Strict request/output validation and bounded request bodies; exact source-offset checks and literal-claim checks downgrade invalid or unsupported Confirmed findings to Unclear. Prompt-injection clauses are not treated as scope. Hosted-only PII helper combines patterns with in-process named-entity recognition, discloses best-effort redaction, and returns an additional-consent-required state without original text if scanning fails.
+- **Verification:** `npm test` (18 passed), `npm run lint`, `npx tsc --noEmit`, `npm run build`, and browser verification of a complete fixture with citations and no horizontal overflow at 390px.
+- **Deviations:** Deterministic extraction is deliberately heuristic and conservative; Hosted AI integration/consent wiring belongs to Phase 4, and the scanner is not called by deterministic or Local AI paths.
+- **Unresolved risks:** Heuristics may miss or misclassify nuance and must be reviewed by users. PII detection is best-effort, not guaranteed anonymization; no hosted provider consumes its result yet. Live Supabase setup from Phase 2 remains unverified.
+- **Next:** Stop at the phase gate. Do not begin Phase 4 until the user explicitly approves it.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
