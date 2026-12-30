@@ -1,21 +1,81 @@
 :root {
   color-scheme: dark;
   --canvas: #010102;
+  --topbar-bg: rgb(1 1 2 / 94%);
   --surface-1: #0f1011;
   --surface-2: #141516;
   --surface-3: #18191a;
+  --panel-sheen: rgb(255 255 255 / 1.6%);
+  --control-bg: rgb(0 0 0 / 12%);
+  --toolbar-bg: rgb(0 0 0 / 16%);
+  --backdrop: rgb(0 0 0 / 68%);
+  --shadow-modal: 0 24px 80px rgb(0 0 0 / 35%);
   --ink: #f7f8f8;
   --ink-muted: #d0d6e0;
   --ink-subtle: #a1a5ad;
   --ink-tertiary: #777c85;
+  --placeholder: #686d75;
   --hairline: #23252a;
   --hairline-strong: #34343a;
+  --hover-border: #4a4b53;
   --accent: #5e6ad2;
   --accent-hover: #828fff;
   --accent-focus: #5e69d1;
+  --accent-border: #737ee0;
+  --accent-soft: rgb(94 106 210 / 7%);
+  --accent-mark: rgb(94 106 210 / 27%);
+  --accent-glyph: rgb(94 106 210 / 20%);
+  --accent-glyph-border: #606785;
+  --accent-link-hover: #aab2ff;
   --success: #27a644;
+  --warning: #d6a26d;
+  --danger: #d48c8c;
+  --danger-text: #e4a3a3;
+  --danger-border: #5c3a3a;
+  --dot-muted: #777c85;
+  --dot-unclear: #a3a8b0;
+  --dot-footer: #656a74;
   --font-sans: Inter, "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "SF Mono", Consolas, "Liberation Mono", monospace;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --canvas: #f7f8fa;
+  --topbar-bg: rgb(255 255 255 / 92%);
+  --surface-1: #ffffff;
+  --surface-2: #f2f4f7;
+  --surface-3: #e8ecf2;
+  --panel-sheen: rgb(15 23 42 / 1.5%);
+  --control-bg: rgb(15 23 42 / 2.5%);
+  --toolbar-bg: rgb(15 23 42 / 3.5%);
+  --backdrop: rgb(15 23 42 / 42%);
+  --shadow-modal: 0 24px 64px rgb(15 23 42 / 18%);
+  --ink: #0f1115;
+  --ink-muted: #2d333d;
+  --ink-subtle: #525965;
+  --ink-tertiary: #616976;
+  --placeholder: #7a8290;
+  --hairline: #e2e5ec;
+  --hairline-strong: #ccd1dc;
+  --hover-border: #b3bac8;
+  --accent: #5e6ad2;
+  --accent-hover: #4954b8;
+  --accent-focus: #5e6ad2;
+  --accent-border: #4e59c4;
+  --accent-soft: rgb(94 106 210 / 8%);
+  --accent-mark: rgb(94 106 210 / 20%);
+  --accent-glyph: rgb(94 106 210 / 12%);
+  --accent-glyph-border: #8b94de;
+  --accent-link-hover: #3f4aa6;
+  --success: #1f8a38;
+  --warning: #9a5b13;
+  --danger: #b42318;
+  --danger-text: #912018;
+  --danger-border: #f0b4ae;
+  --dot-muted: #7a8290;
+  --dot-unclear: #6c7482;
+  --dot-footer: #7a8290;
 }
 
 * {

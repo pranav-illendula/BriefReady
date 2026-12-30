@@ -24,7 +24,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isHostedProvider(value: string): value is HostedProvider {
-  return value === "openai" || value === "gemini";
+  return value === "gemini";
 }
 
 function deterministicFallback(sourceText: string, notice: string) {
@@ -99,7 +99,7 @@ export async function POST(request: Request) {
   if (!isHostedProviderConfigured(provider)) {
     return deterministicFallback(
       input.sourceText,
-      `The selected ${provider === "openai" ? "OpenAI" : "Gemini"} provider is not configured. No text was sent to it; deterministic analysis was used.`,
+      "Google Gemini is not configured. No text was sent to it; deterministic analysis was used.",
     );
   }
 
@@ -163,7 +163,7 @@ export async function POST(request: Request) {
       });
       return deterministicFallback(
         input.sourceText,
-        `The consented request was sent to ${provider === "openai" ? "OpenAI" : "Gemini"}, but its result could not be validated. Deterministic analysis was used.`,
+        "The consented request was sent to Google Gemini, but its result could not be validated. Deterministic analysis was used.",
       );
     }
     return privateJson({
@@ -185,13 +185,12 @@ export async function POST(request: Request) {
         error.usage.outputTokens,
       );
     }
-    const providerName = provider === "openai" ? "OpenAI" : "Gemini";
     const fallbackNotice =
       code === "missing_api_key"
-        ? `The selected ${providerName} provider is not configured. No text was sent to it; deterministic analysis was used.`
+        ? "Google Gemini is not configured. No text was sent to it; deterministic analysis was used."
         : code === "rate_limited"
-          ? `The selected ${providerName} provider rate-limited this request. Deterministic analysis was used.`
-          : `The consented request may have reached ${providerName}, but no usable result was returned. Deterministic analysis was used.`;
+          ? "Google Gemini rate-limited this request. Deterministic analysis was used."
+          : "The consented request may have reached Google Gemini, but no usable result was returned. Deterministic analysis was used.";
     return deterministicFallback(input.sourceText, fallbackNotice);
   }
 }

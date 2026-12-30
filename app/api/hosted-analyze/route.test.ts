@@ -81,7 +81,7 @@ describe("POST /api/hosted-analyze", () => {
     const response = await POST(
       makeRequest({
         sourceText: "Build a website.",
-        provider: "openai",
+        provider: "gemini",
         hostedConsent: false,
         unredactedConsent: false,
       }),
@@ -137,7 +137,7 @@ describe("POST /api/hosted-analyze", () => {
     expect(body).toMatchObject({ mode: "hosted", disclosure: "unredacted" });
   });
 
-  it("sends only the selected provider the redacted request and validates output", async () => {
+  it("rejects removed or unsupported providers before scanning or network calls", async () => {
     const response = await POST(
       makeRequest({
         sourceText: "Build a website.",
@@ -146,14 +146,29 @@ describe("POST /api/hosted-analyze", () => {
         unredactedConsent: false,
       }),
     );
+
+    expect(response.status).toBe(400);
+    expect(mocks.redact).not.toHaveBeenCalled();
+    expect(mocks.runProvider).not.toHaveBeenCalled();
+  });
+
+  it("sends Gemini the redacted request and validates output", async () => {
+    const response = await POST(
+      makeRequest({
+        sourceText: "Build a website.",
+        provider: "gemini",
+        hostedConsent: true,
+        unredactedConsent: false,
+      }),
+    );
     const body = await response.json();
 
     expect(response.status).toBe(200);
-    expect(mocks.runProvider).toHaveBeenCalledWith("openai", "Build a website.");
+    expect(mocks.runProvider).toHaveBeenCalledWith("gemini", "Build a website.");
     expect(mocks.record).toHaveBeenCalledWith(expect.any(Request), 10, 12);
     expect(body).toMatchObject({
       mode: "hosted",
-      provider: "openai",
+      provider: "gemini",
       disclosure: "redacted",
       analysis: {
         findings: [{ status: "confirmed", citations: [{ quote: "website", start: 8, end: 15 }] }],

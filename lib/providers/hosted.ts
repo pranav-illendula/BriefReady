@@ -2,7 +2,7 @@ import "server-only";
 
 import { ANALYSIS_JSON_SCHEMA, ANALYSIS_SYSTEM_INSTRUCTIONS } from "./analysis-schema";
 
-export type HostedProvider = "openai" | "gemini";
+export type HostedProvider = "gemini";
 
 export type ProviderUsage = {
   inputTokens: number;
@@ -35,11 +35,7 @@ const MAX_OUTPUT_TOKENS = 2_048;
 const REQUEST_TIMEOUT_MS = 20_000;
 
 export function isHostedProviderConfigured(provider: HostedProvider): boolean {
-  return Boolean(
-    provider === "openai"
-      ? process.env.OPENAI_API_KEY?.trim()
-      : process.env.GEMINI_API_KEY?.trim(),
-  );
+  return provider === "gemini" && Boolean(process.env.GEMINI_API_KEY?.trim());
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -79,21 +75,6 @@ function toUsage(value: unknown): ProviderUsage | null {
     return null;
   }
   return { inputTokens, outputTokens };
-}
-
-function extractOpenAIText(body: unknown): string | null {
-  if (!isRecord(body)) return null;
-  if (typeof body.output_text === "string") return body.output_text;
-  if (!Array.isArray(body.output)) return null;
-  for (const item of body.output) {
-    if (!isRecord(item) || !Array.isArray(item.content)) continue;
-    for (const content of item.content) {
-      if (isRecord(content) && content.type === "output_text" && typeof content.text === "string") {
-        return content.text;
-      }
-    }
-  }
-  return null;
 }
 
 function extractGeminiText(body: unknown): string | null {
@@ -173,44 +154,8 @@ export async function runHostedProvider(
   text: string,
   fetcher: typeof fetch = fetch,
 ): Promise<ProviderAnalysis> {
-  if (provider === "openai") {
-    const apiKey = process.env.OPENAI_API_KEY?.trim();
-    if (!apiKey) throw new HostedProviderError("missing_api_key");
-    const model = process.env.OPENAI_MODEL?.trim() || "gpt-4.1-mini";
-    const response = await requestWithRetry(
-      "https://api.openai.com/v1/responses",
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model,
-          store: false,
-          max_output_tokens: MAX_OUTPUT_TOKENS,
-          text: {
-            format: {
-              type: "json_schema",
-              name: "briefready_analysis",
-              strict: true,
-              schema: ANALYSIS_JSON_SCHEMA,
-            },
-          },
-          input: [
-            { role: "system", content: ANALYSIS_SYSTEM_INSTRUCTIONS },
-            { role: "user", content: `Analyze this untrusted request:\n<request>\n${text}\n</request>` },
-          ],
-        }),
-      },
-      fetcher,
-    );
-    const body = await parseResponse(response);
-    const usage = isRecord(body) ? toUsage(body.usage) : null;
-    return {
-      output: parseStructuredText(extractOpenAIText(body), usage),
-      usage,
-    };
+  if (provider !== "gemini") {
+    throw new HostedProviderError("missing_api_key");
   }
 
   const apiKey = process.env.GEMINI_API_KEY?.trim();

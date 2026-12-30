@@ -90,7 +90,7 @@ Adjust this outline only when implementation evidence justifies a change; record
 | 3 | Request analysis and structured extraction | Complete | Phase 0 approval |
 | 4 | OpenAI and Gemini providers | Implementation complete; live configuration verification pending | Phase 3 |
 | 5 | Editable brief, questions, and export | Complete | Phases 1 and 3 |
-| 6 | Optional browser WebGPU local AI | Pending | Phase 3 |
+| 6 | Optional browser WebGPU local AI | Complete; hardware WebGPU download benchmark pending | Phase 3 |
 | 7 | Quality, security, accessibility, and privacy | Pending | Phases 2, 4, 5, and 6 |
 | 8 | Deployment and handover | Pending | Phase 7 |
 
@@ -167,7 +167,7 @@ Adjust this outline only when implementation evidence justifies a change; record
 
 **Exit checks:** Model download is consented and visible; Local AI sends no request text to a server and passes its fixture quality gate or falls back safely.
 
-**Status:** Pending.
+**Status:** Complete; awaiting explicit user approval before Phase 7. Live multi-GB WebGPU model download and fixture benchmarking on desktop Chrome/Edge remain pending.
 
 ## Phase 7 - Quality, Security, Accessibility, and Privacy
 
@@ -249,6 +249,19 @@ For each phase, add a completion summary here only after its exit checks pass. K
 - **Deviations:** Extracted `EditableBriefReview.tsx` from `BriefWorkspace.tsx` and added pure formatting helpers under `lib/briefs/export.ts`. Included minor in-scope UI fixes for `.providerSelect` spacing and accurate provider/review hints.
 - **Unresolved risks:** Edits are ephemeral and are not yet persisted to the normalized Supabase `brief_findings`/`brief_citations`/`brief_questions` tables (saving still stores `source_text` only). Phase 2 live Google OAuth and Phase 4 live provider/quota verification remain pending because `.env.local` is empty (0 bytes).
 - **Next:** Stop at the phase gate. Do not begin Phase 6 until the user explicitly approves it.
+
+### Phase 6 - Optional Browser WebGPU Local AI (plus Light Mode, Standalone Sign-In, Gemini-Only)
+
+- **Files:** `package.json`, `package-lock.json`, `lib/providers/local-webgpu.ts`, `lib/providers/local-webgpu.test.ts`, `lib/providers/hosted.ts`, `lib/providers/hosted.test.ts`, `app/api/hosted-analyze/route.ts`, `app/api/hosted-analyze/route.test.ts`, `app/globals.css`, `app/layout.tsx`, `components/workspace/BriefWorkspace.tsx`, `components/workspace/BriefWorkspace.module.css`, `components/workspace/BriefWorkspace.test.tsx`, `.env.example`, `README.md`, and this phase log.
+- **Delivered:**
+  - **Optional Browser WebGPU Local AI:** Added lazy-loaded `@mlc-ai/web-llm` adapter (`Llama-3.2-3B-Instruct-q4f16_1-MLC`, ~2,264 MB VRAM baseline), opt-in download consent UI with progress bar and unload button, WebGPU detection, and strict runtime/fixture quality gates (`>= 95%` citation validity, tri-state coverage helper, zero unsupported Confirmed items). Local AI never calls a server or Hosted-mode PII scanner and falls back to in-browser deterministic analysis if WebGPU is unavailable, download/inference fails, or output is rejected.
+  - **Gemini-only Hosted AI:** Fixed Gemini adapter to use stateless `generateContent` (`gemini-2.5-flash-lite`) with `responseJsonSchema`, `usageMetadata` token parsing, and no retry on `429` free-tier rate limits. Removed OpenAI code paths, env vars, and UI options.
+  - **Standalone guest Sign in:** Added a compact topbar `Sign in` button for guests that starts Google OAuth without requiring a brief in the editor or touching `sessionStorage`. Updated signed-in Save dialog copy to disclose Supabase upload even when analysis used Local AI.
+  - **Light / Dark theme toggle:** Added full light-mode tokens in `globals.css`, migrated hardcoded dark colors in `BriefWorkspace.module.css` to CSS variables, and added an accessible sun/moon topbar toggle persisted strictly as `briefready:theme` in `localStorage` (no brief data stored).
+- **Verification:** `npm test` (11 files, 48 passed), `npm run lint` (0 errors), `npx tsc --noEmit` (0 errors), `npm run build` (succeeded with `.env.local` loaded). Browser verified at desktop (`1280×800`) and mobile (`390×844`): standalone `Sign in` with empty editor, Gemini-only dropdown (no OpenAI), light/dark toggle + reload persistence, Local AI opt-in consent guard & disclosures, zero console errors, zero failed requests, and zero horizontal overflow on mobile.
+- **Deviations:** Included user-requested Light Mode toggle, standalone `Sign in`, and OpenAI removal alongside Phase 6. Added `briefready:theme` UI preference key in `localStorage` (unsaved brief content remains strictly ephemeral).
+- **Unresolved risks:** Live end-to-end download and 95% fixture benchmarking of `Llama-3.2-3B-Instruct-q4f16_1-MLC` on desktop Chrome/Edge WebGPU hardware have not been executed yet; live Google OAuth and Gemini API end-to-end tests are ready for the user's manual run. Note a brief light-theme flash on hard reload before hydration since `briefready:theme` is applied in `useEffect` (can be eliminated with a tiny head script in Phase 7 if desired).
+- **Next:** Stop at the phase gate. Do not begin Phase 7 until the user explicitly approves it.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

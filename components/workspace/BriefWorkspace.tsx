@@ -8,8 +8,18 @@ import { createPendingSave, parsePendingSave, PENDING_SAVE_KEY } from "../../lib
 import type { SupabaseConfig } from "../../lib/supabase/config";
 import { getSupabaseConfig } from "../../lib/supabase/config";
 import { createSupabaseBrowserClient } from "../../lib/supabase/client";
+import { analyzeDeterministically } from "../../lib/analysis/deterministic";
 import type { AnalysisResult } from "../../lib/analysis/types";
 import { validateAnalysisOutput } from "../../lib/analysis/validation";
+import {
+  LOCAL_MODEL_ESTIMATED_MB,
+  LOCAL_MODEL_LABEL,
+  checkWebGPUAvailability,
+  isLocalModelLoaded,
+  loadLocalModel,
+  runLocalAnalysis,
+  unloadLocalModel,
+} from "../../lib/providers/local-webgpu";
 import { EditableBriefReview } from "./EditableBriefReview";
 
 const exampleRequest = requestFixtures.find(
@@ -17,7 +27,10 @@ const exampleRequest = requestFixtures.find(
 )?.request;
 
 type ReviewMode = "empty" | "sample" | "analysis";
-type AnalysisProvider = "deterministic" | "openai" | "gemini";
+type AnalysisProvider = "deterministic" | "gemini" | "local";
+type ThemeMode = "dark" | "light";
+
+const THEME_STORAGE_KEY = "briefready:theme";
 
 type WorkspaceUser = {
   id: string;
@@ -50,7 +63,23 @@ function getWorkspaceUser(user: {
 }
 
 function isAnalysisProvider(value: string): value is AnalysisProvider {
-  return value === "deterministic" || value === "openai" || value === "gemini";
+  return value === "deterministic" || value === "gemini" || value === "local";
+}
+
+function ThemeIcon({ theme }: { theme: ThemeMode }) {
+  if (theme === "dark") {
+    return (
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+    </svg>
+  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -110,6 +139,13 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
   const [hostedConsent, setHostedConsent] = useState(false);
   const [unredactedConsent, setUnredactedConsent] = useState(false);
   const [requiresUnredactedConsent, setRequiresUnredactedConsent] = useState(false);
+  const [localConsent, setLocalConsent] = useState(false);
+  const [localModelReady, setLocalModelReady] = useState(() => isLocalModelLoaded());
+  const [localDownloading, setLocalDownloading] = useState(false);
+  const [localProgress, setLocalProgress] = useState(0);
+  const [localStatusText, setLocalStatusText] = useState("");
+  const [localSupportReason, setLocalSupportReason] = useState("");
+  const [theme, setTheme] = useState<ThemeMode>("dark");
   const [notice, setNotice] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [currentUser, setCurrentUser] = useState<WorkspaceUser | null>(initialUser);
@@ -126,6 +162,20 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
   const pendingSaveProcessed = useRef(false);
   const analysisRunId = useRef(0);
   const saveDialogRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === "light" || saved === "dark") {
+        document.documentElement.dataset.theme = saved;
+        window.setTimeout(() => setTheme(saved), 0);
+        return;
+      }
+    } catch {
+      // Ignore storage access errors; default stays dark.
+    }
+    document.documentElement.dataset.theme = "dark";
+  }, []);
 
   useEffect(() => {
     if (!saveDialogOpen || !saveDialogRef.current) return;
@@ -354,14 +404,67 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
     setRequiresUnredactedConsent(false);
   }
 
+  function toggleTheme() {
+    const next: ThemeMode = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch {
+      // Preference persistence is optional.
+    }
+  }
+
+  async function handleDownloadLocalModel() {
+    if (!localConsent) {
+      setNotice(
+        `Confirm the local model download (~${LOCAL_MODEL_ESTIMATED_MB.toLocaleString()} MB VRAM) before downloading.`,
+      );
+      return;
+    }
+    setNotice("");
+    setLocalSupportReason("");
+    setLocalDownloading(true);
+    setLocalProgress(0);
+    setLocalStatusText("Checking WebGPU availability…");
+
+    const result = await loadLocalModel((report) => {
+      setLocalProgress(report.progress);
+      setLocalStatusText(report.text);
+    });
+    setLocalDownloading(false);
+    if (!result.supported) {
+      setLocalModelReady(false);
+      setLocalSupportReason(result.reason);
+      setLocalStatusText("");
+      return;
+    }
+    setLocalModelReady(true);
+    setLocalProgress(1);
+    setLocalStatusText(`${LOCAL_MODEL_LABEL} is loaded in this browser. No request text leaves your device.`);
+  }
+
+  async function handleUnloadLocalModel() {
+    await unloadLocalModel();
+    setLocalModelReady(false);
+    setLocalProgress(0);
+    setLocalStatusText("Local model unloaded from memory.");
+  }
+
   async function handleAnalyze() {
     if (!request.trim()) {
       setNotice("Paste a project request before starting a review.");
       return;
     }
-    if (selectedProvider !== "deterministic" && !hostedConsent) {
+    if (selectedProvider === "gemini" && !hostedConsent) {
       setNotice(
-        `Confirm that you want to send this request to ${selectedProvider === "openai" ? "OpenAI" : "Gemini"} before starting Hosted AI.`,
+        "Confirm that you want to send this request to Google Gemini before starting Hosted AI.",
+      );
+      return;
+    }
+    if (selectedProvider === "local" && !localConsent) {
+      setNotice(
+        `Confirm the opt-in browser model download before using Local AI.`,
       );
       return;
     }
@@ -373,7 +476,73 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
     setReviewMode("empty");
     setNotice("");
     try {
-      const isHosted = selectedProvider !== "deterministic";
+      if (selectedProvider === "local") {
+        // Never send Local AI request text to any server or PII scanner.
+        const localFallback = (reason: string) => {
+          const deterministic = validateAnalysisOutput(
+            analyzeDeterministically(sourceText),
+            sourceText,
+          );
+          if (!deterministic.valid) {
+            setNotice("Local analysis failed and deterministic fallback could not validate.");
+            return;
+          }
+          setAnalysisResult(deterministic.value);
+          setAnalysisVersion((version) => version + 1);
+          setAnalysisDisclosure(
+            `${reason} In-browser deterministic analysis was used; no request text was sent to any server.`,
+          );
+          setReviewMode("analysis");
+        };
+
+        if (!localModelReady) {
+          const availability = await checkWebGPUAvailability();
+          if (runId !== analysisRunId.current) return;
+          if (!availability.supported) {
+            setLocalSupportReason(availability.reason);
+            localFallback("WebGPU is unavailable.");
+            return;
+          }
+          setLocalDownloading(true);
+          setLocalProgress(0);
+          setLocalStatusText("Checking WebGPU availability…");
+          const loaded = await loadLocalModel((report) => {
+            if (runId === analysisRunId.current) {
+              setLocalProgress(report.progress);
+              setLocalStatusText(report.text);
+            }
+          });
+          if (runId !== analysisRunId.current) return;
+          setLocalDownloading(false);
+          if (!loaded.supported) {
+            setLocalSupportReason(loaded.reason);
+            localFallback(loaded.reason);
+            return;
+          }
+          setLocalModelReady(true);
+          setLocalProgress(1);
+          setLocalStatusText(`${LOCAL_MODEL_LABEL} is ready in this browser.`);
+        }
+
+        const localOutcome = await runLocalAnalysis(sourceText);
+        if (runId !== analysisRunId.current) return;
+        if (localOutcome.status !== "ok") {
+          localFallback(localOutcome.reason);
+          return;
+        }
+        setAnalysisResult(localOutcome.analysis);
+        setAnalysisVersion((version) => version + 1);
+        setAnalysisDisclosure(
+          `Local AI (${LOCAL_MODEL_LABEL}) · processed in this browser with WebGPU; no request text was sent to a server.`,
+        );
+        setReviewMode("analysis");
+        if (localOutcome.warnings.length) {
+          setNotice("Some findings could not be verified and were downgraded to Unclear.");
+        }
+        return;
+      }
+
+      const isHosted = selectedProvider === "gemini";
       const response = await fetch(
         isHosted ? "/api/hosted-analyze" : "/api/analyze",
         {
@@ -383,7 +552,7 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
             isHosted
               ? {
                   sourceText,
-                  provider: selectedProvider,
+                  provider: "gemini",
                   hostedConsent,
                   unredactedConsent,
                 }
@@ -402,7 +571,7 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
         ) {
           setRequiresUnredactedConsent(true);
           setNotice(
-            "The PII scanner is unavailable. You can explicitly allow this provider to receive the original, unredacted request, or cancel and use deterministic analysis.",
+            "The PII scanner is unavailable. You can explicitly allow Google Gemini to receive the original, unredacted request, or cancel and use deterministic analysis.",
           );
           return;
         }
@@ -433,11 +602,10 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
       setRequiresUnredactedConsent(false);
       const responseRecord: Record<string, unknown> = isRecord(body) ? body : {};
       if (responseRecord.mode === "hosted") {
-        const providerName = responseRecord.provider === "openai" ? "OpenAI" : "Gemini";
         setAnalysisDisclosure(
           responseRecord.disclosure === "unredacted"
-            ? `Unredacted request sent to ${providerName} with your additional consent.`
-            : `Hosted analysis sent to ${providerName} after best-effort PII redaction.`,
+            ? "Unredacted request sent to Google Gemini with your additional consent."
+            : "Hosted analysis sent to Google Gemini after best-effort PII redaction.",
         );
       } else if (responseRecord.mode === "deterministic-fallback") {
         setAnalysisDisclosure(
@@ -501,6 +669,28 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
       setNotice("The brief could not be saved because the server could not be reached.");
     } finally {
       setIsSaving(false);
+    }
+  }
+
+  async function signInWithGoogleOnly() {
+    if (supabaseConfig.status !== "ready") {
+      setNotice("Google sign-in is unavailable until Supabase is configured.");
+      return;
+    }
+    setNotice("");
+    try {
+      const supabase = createSupabaseBrowserClient(supabaseConfig);
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback?next=%2F`,
+        },
+      });
+      if (error) {
+        setNotice("Google sign-in could not be started. Please try again.");
+      }
+    } catch {
+      setNotice("Google sign-in could not be started. Please try again.");
     }
   }
 
@@ -652,7 +842,16 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
             )}
             {authLoading ? "Checking sign-in…" : currentUser?.displayName ?? "Guest session"}
           </span>
-          {currentUser && (
+          <button
+            className={styles.themeToggle}
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          >
+            <ThemeIcon theme={theme} />
+          </button>
+          {currentUser ? (
             <>
               <button
                 className={styles.textAction}
@@ -665,6 +864,15 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
                 Sign out
               </button>
             </>
+          ) : (
+            <button
+              className={styles.signInButton}
+              type="button"
+              onClick={() => void signInWithGoogleOnly()}
+              disabled={authLoading}
+            >
+              Sign in
+            </button>
           )}
           <button
             className={styles.saveButton}
@@ -817,15 +1025,16 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
                     setHostedConsent(false);
                     setUnredactedConsent(false);
                     setRequiresUnredactedConsent(false);
+                    setLocalSupportReason("");
                     setNotice("");
                   }}
                 >
                   <option value="deterministic">Deterministic · no hosted AI</option>
-                  <option value="openai">Hosted AI · OpenAI</option>
+                  <option value="local">Local AI · Browser WebGPU</option>
                   <option value="gemini">Hosted AI · Gemini</option>
                 </select>
               </label>
-              {selectedProvider !== "deterministic" && (
+              {selectedProvider === "gemini" && (
                 <div className={styles.consentGroup}>
                   <label className={styles.consentLabel}>
                     <input
@@ -837,8 +1046,7 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
                       }}
                     />
                     <span>
-                      I consent to sending this request to{" "}
-                      {selectedProvider === "openai" ? "OpenAI" : "Google Gemini"}.
+                      I consent to sending this request to Google Gemini.
                       BriefReady attempts best-effort PII detection and redaction;
                       it is not guaranteed and there is no redaction preview.
                     </span>
@@ -853,9 +1061,76 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
                       />
                       <span>
                         The PII scanner is unavailable. I explicitly consent to
-                        sending the original, unredacted request to this provider.
+                        sending the original, unredacted request to Google Gemini.
                       </span>
                     </label>
+                  )}
+                </div>
+              )}
+              {selectedProvider === "local" && (
+                <div className={styles.localModelCard}>
+                  <label className={styles.consentLabel}>
+                    <input
+                      type="checkbox"
+                      checked={localConsent}
+                      onChange={(event) => setLocalConsent(event.target.checked)}
+                    />
+                    <span>
+                      I opt in to downloading {LOCAL_MODEL_LABEL} (~
+                      {LOCAL_MODEL_ESTIMATED_MB.toLocaleString()} MB VRAM) into
+                      this browser. Targets desktop Chrome/Edge on Windows. No
+                      request text is sent to a server and PII redaction does not
+                      run in Local AI mode.
+                    </span>
+                  </label>
+                  <div className={styles.localModelActions}>
+                    <button
+                      className={styles.miniButton}
+                      type="button"
+                      onClick={() => void handleDownloadLocalModel()}
+                      disabled={localDownloading || localModelReady}
+                    >
+                      {localModelReady
+                        ? "Model ready"
+                        : localDownloading
+                          ? "Downloading…"
+                          : "Download model"}
+                    </button>
+                    {localModelReady && (
+                      <button
+                        className={styles.inlineLinkButton}
+                        type="button"
+                        onClick={() => void handleUnloadLocalModel()}
+                      >
+                        Unload
+                      </button>
+                    )}
+                  </div>
+                  {(localDownloading || localProgress > 0) && (
+                    <div
+                      className={styles.localProgressTrack}
+                      role="progressbar"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.round(localProgress * 100)}
+                      aria-label="Local model download progress"
+                    >
+                      <div
+                        className={styles.localProgressFill}
+                        style={{ width: `${Math.round(localProgress * 100)}%` }}
+                      />
+                    </div>
+                  )}
+                  {localStatusText && (
+                    <p className={styles.localStatusText} role="status">
+                      {localStatusText}
+                    </p>
+                  )}
+                  {localSupportReason && (
+                    <p className={styles.localWarningText} role="status">
+                      {localSupportReason} Running Local AI will fall back to
+                      in-browser deterministic analysis with zero server upload.
+                    </p>
                   )}
                 </div>
               )}
@@ -885,15 +1160,15 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
                 <span className={styles.engineDot} aria-hidden="true" />
                 {selectedProvider === "deterministic"
                   ? "Deterministic checks · no hosted AI"
-                  : selectedProvider === "openai"
-                    ? "Hosted AI · OpenAI (with consent)"
+                  : selectedProvider === "local"
+                    ? "Local AI · in-browser WebGPU"
                     : "Hosted AI · Gemini (with consent)"}
               </div>
               <button
                 className={styles.analyzeButton}
                 type="button"
                 onClick={() => void handleAnalyze()}
-                disabled={isLoading}
+                disabled={isLoading || localDownloading}
               >
                 {isLoading ? (
                   <>
@@ -904,7 +1179,9 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
                   <>
                     {selectedProvider === "deterministic"
                       ? "Review request"
-                      : "Review with Hosted AI"}
+                      : selectedProvider === "local"
+                        ? "Review with Local AI"
+                        : "Review with Hosted AI"}
                     <span aria-hidden="true">→</span>
                   </>
                 )}
@@ -1000,8 +1277,9 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
             {currentUser ? (
               <>
                 <p id="save-dialog-description">
-                  This request will be uploaded to your BriefReady account and
-                  only you can access it.
+                  This request will be uploaded to your BriefReady account on
+                  Supabase, even if analysis used Local AI. Only you can access
+                  it.
                 </p>
                 <div className={styles.dialogActions}>
                   <button

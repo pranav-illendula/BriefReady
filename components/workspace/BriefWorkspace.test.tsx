@@ -90,22 +90,74 @@ describe("BriefWorkspace", () => {
     );
   });
 
-  it("requires provider-specific consent before sending a hosted request", () => {
+  it("requires Gemini-specific consent before sending a hosted request and excludes OpenAI", () => {
     const fetchMock = vi.spyOn(globalThis, "fetch");
     render(<BriefWorkspace />);
+
+    expect(
+      screen.queryByRole("option", { name: /openai/i }),
+    ).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Paste a project request"), {
       target: { value: "Build a website." },
     });
     fireEvent.change(screen.getByLabelText("Analysis method"), {
-      target: { value: "openai" },
+      target: { value: "gemini" },
     });
     fireEvent.click(screen.getByRole("button", { name: /review with hosted ai/i }));
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Confirm that you want to send this request to OpenAI",
+      "Confirm that you want to send this request to Google Gemini",
     );
+  });
+
+  it("toggles between dark and light themes and exposes standalone guest sign-in without a brief", () => {
+    window.localStorage.clear();
+    render(<BriefWorkspace />);
+
+    // Standalone Sign in button is available with an empty textarea.
+    const signInButton = screen.getByRole("button", { name: "Sign in" });
+    expect(signInButton).toBeInTheDocument();
+    expect(screen.getByLabelText("Paste a project request")).toHaveValue("");
+
+    const toggle = screen.getByRole("button", { name: "Switch to light mode" });
+    fireEvent.click(toggle);
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(window.localStorage.getItem("briefready:theme")).toBe("light");
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch to dark mode" }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(window.localStorage.getItem("briefready:theme")).toBe("dark");
+  });
+
+  it("requires opt-in consent for Local AI and falls back in-browser with zero fetch calls when WebGPU is unavailable", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    render(<BriefWorkspace />);
+
+    fireEvent.change(screen.getByLabelText("Paste a project request"), {
+      target: { value: "Build a modern website quickly." },
+    });
+    fireEvent.change(screen.getByLabelText("Analysis method"), {
+      target: { value: "local" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /review with local ai/i }));
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Confirm the opt-in browser model download before using Local AI.",
+    );
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /opt in to downloading/i }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /review with local ai/i }));
+
+    expect(
+      await screen.findByText(/no request text was sent to any server/i),
+    ).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByText("website")).toBeInTheDocument();
   });
 
   it("asks for separate consent before an unredacted provider pass-through", async () => {
@@ -162,7 +214,7 @@ describe("BriefWorkspace", () => {
     });
     expect(
       await screen.findByText(
-        "Unredacted request sent to Gemini with your additional consent.",
+        "Unredacted request sent to Google Gemini with your additional consent.",
       ),
     ).toBeInTheDocument();
   });
