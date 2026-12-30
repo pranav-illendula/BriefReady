@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import {
   authFailureResponse,
@@ -12,7 +13,7 @@ import {
   validateCreateBriefInput,
 } from "../../../lib/briefs/validation";
 
-const MAX_BRIEF_REQUEST_BYTES = MAX_SOURCE_TEXT_LENGTH * 6 + 2_048;
+const MAX_BRIEF_REQUEST_BYTES = MAX_SOURCE_TEXT_LENGTH * 6 + 128_000;
 
 export async function GET() {
   const auth = await getAuthContext();
@@ -75,6 +76,78 @@ export async function POST(request: Request) {
 
   if (error) {
     return databaseFailureResponse("create_brief", error.code);
+  }
+
+  if (data && input.value.analysis) {
+    const rollbackBrief = async () => {
+      await auth.supabase
+        .from("briefs")
+        .delete()
+        .eq("id", input.value.id)
+        .eq("user_id", auth.userId);
+    };
+
+    const findingRows = input.value.analysis.findings.map((finding) => ({
+      id: randomUUID(),
+      brief_id: input.value.id,
+      user_id: auth.userId,
+      category: finding.category,
+      content: finding.content,
+      status: finding.status,
+    }));
+
+    const citationRows = input.value.analysis.findings.flatMap((finding, index) =>
+      finding.status === "missing"
+        ? []
+        : finding.citations.map((citation) => ({
+            id: randomUUID(),
+            finding_id: findingRows[index].id,
+            brief_id: input.value.id,
+            user_id: auth.userId,
+            source_quote: citation.quote,
+            source_start: citation.start,
+            source_end: citation.end,
+          })),
+    );
+
+    const questionRows = input.value.analysis.questions.map((question, index) => ({
+      id: randomUUID(),
+      brief_id: input.value.id,
+      user_id: auth.userId,
+      question: question.text,
+      priority: question.priority,
+      sort_order: index,
+    }));
+
+    if (findingRows.length) {
+      const { error: findingsError } = await auth.supabase
+        .from("brief_findings")
+        .insert(findingRows);
+      if (findingsError) {
+        await rollbackBrief();
+        return databaseFailureResponse("create_brief_findings", findingsError.code);
+      }
+    }
+
+    if (citationRows.length) {
+      const { error: citationsError } = await auth.supabase
+        .from("brief_citations")
+        .insert(citationRows);
+      if (citationsError) {
+        await rollbackBrief();
+        return databaseFailureResponse("create_brief_citations", citationsError.code);
+      }
+    }
+
+    if (questionRows.length) {
+      const { error: questionsError } = await auth.supabase
+        .from("brief_questions")
+        .insert(questionRows);
+      if (questionsError) {
+        await rollbackBrief();
+        return databaseFailureResponse("create_brief_questions", questionsError.code);
+      }
+    }
   }
 
   let savedBrief = data;

@@ -85,14 +85,79 @@ describe("BriefWorkspace", () => {
     expect(screen.queryByText("Guest session")).not.toBeInTheDocument();
   });
 
-  it("rejects an empty request before attempting analysis", () => {
+  it("rejects empty and whitespace-only requests with accessible inline feedback and no API call", () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
     render(<BriefWorkspace />);
 
-    fireEvent.click(screen.getByRole("button", { name: /review request/i }));
+    const textarea = screen.getByLabelText("Paste a project request");
+    expect(textarea).toHaveAttribute("id", "project-request");
+    expect(textarea).toHaveAttribute("name", "projectRequest");
 
+    // Empty input
+    fireEvent.click(screen.getByRole("button", { name: /review request/i }));
+    const error = screen.getByRole("alert");
+    expect(error).toHaveTextContent("Please enter a brief before analyzing.");
+    expect(error).toHaveAttribute("id", "project-request-error");
+    expect(error).toHaveAttribute("aria-live", "polite");
+    expect(textarea).toHaveAttribute("aria-invalid", "true");
+    expect(textarea).toHaveAttribute("aria-describedby", "project-request-error");
+    expect(textarea).toHaveFocus();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // User enters whitespace-only input (spaces, tabs, newlines) -> still invalid
+    fireEvent.change(textarea, { target: { value: "   \t\n  " } });
+    fireEvent.click(screen.getByRole("button", { name: /review request/i }));
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Paste a project request before starting a review.",
+      "Please enter a brief before analyzing.",
     );
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Form reset via Clear button clears the validation message
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(
+      screen.queryByText("Please enter a brief before analyzing."),
+    ).not.toBeInTheDocument();
+    expect(textarea).toHaveAttribute("aria-invalid", "false");
+
+    // Trigger again, then enter valid text -> validation message disappears
+    fireEvent.click(screen.getByRole("button", { name: /review request/i }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Please enter a brief before analyzing.",
+    );
+    fireEvent.change(textarea, { target: { value: "Build a website." } });
+    expect(
+      screen.queryByText("Please enter a brief before analyzing."),
+    ).not.toBeInTheDocument();
+    expect(textarea).toHaveAttribute("aria-invalid", "false");
+    expect(textarea).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("assigns unique id and name attributes to workspace form fields", () => {
+    const { container } = render(<BriefWorkspace />);
+
+    const assertUniqueIdsAndNames = () => {
+      const fields = container.querySelectorAll("input, textarea, select");
+      const seenIds = new Set<string>();
+      for (const field of fields) {
+        const id = field.getAttribute("id");
+        const name = field.getAttribute("name");
+        expect(Boolean(id?.trim() || name?.trim())).toBe(true);
+        if (id) {
+          expect(seenIds.has(id)).toBe(false);
+          seenIds.add(id);
+        }
+      }
+    };
+
+    assertUniqueIdsAndNames();
+    fireEvent.change(screen.getByLabelText("Analysis method"), {
+      target: { value: "gemini" },
+    });
+    assertUniqueIdsAndNames();
+    fireEvent.change(screen.getByLabelText("Analysis method"), {
+      target: { value: "local" },
+    });
+    assertUniqueIdsAndNames();
   });
 
   it("requires Gemini-specific consent before sending a hosted request and excludes OpenAI", () => {
@@ -342,5 +407,126 @@ describe("BriefWorkspace", () => {
     expect(
       await screen.findByText("Could not copy to clipboard. Use Export .txt instead."),
     ).toBeInTheDocument();
+  });
+
+  it("saves edited findings, questions, and title and restores the complete review when reopening a saved brief", async () => {
+    const savedBriefId = "d6f4ec78-2db3-4c50-9bb6-82442752f62a";
+    let savedPayload: Record<string, unknown> | null = null;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/analyze") {
+        return analyzeRequest(new Request("http://localhost/api/analyze", init));
+      }
+      if (url === "/api/briefs" && init?.method === "POST") {
+        savedPayload = JSON.parse(String(init.body)) as Record<string, unknown>;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              brief: {
+                id: savedBriefId,
+                title: savedPayload.title,
+                created_at: "2026-12-30T00:00:00Z",
+                updated_at: "2026-12-30T00:00:00Z",
+              },
+            }),
+            { status: 201, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url === "/api/briefs") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              briefs: [
+                {
+                  id: savedBriefId,
+                  title: "Acme Edited Brief",
+                  created_at: "2026-12-30T00:00:00Z",
+                  updated_at: "2026-12-30T00:00:00Z",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url === `/api/briefs/${savedBriefId}`) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              brief: {
+                id: savedBriefId,
+                title: savedPayload?.title ?? "Acme Edited Brief",
+                source_text: savedPayload?.sourceText ?? "Build a modern website quickly.",
+                created_at: "2026-12-30T00:00:00Z",
+                updated_at: "2026-12-30T00:00:00Z",
+              },
+              analysis: savedPayload?.analysis ?? null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`));
+    });
+
+    render(
+      <BriefWorkspace
+        initialUser={{ id: "user-1", displayName: "Pranav Illendula" }}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Paste a project request"), {
+      target: { value: "Build a modern website quickly." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /review request/i }));
+    await screen.findByText("Deterministic analysis · no hosted AI provider was used.");
+
+    // Edit title, finding, and add a question before saving.
+    fireEvent.change(screen.getByLabelText("Brief title"), {
+      target: { value: "Acme Edited Brief" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Edit finding: Deliverable" }));
+    fireEvent.change(screen.getByLabelText("Detail"), {
+      target: { value: "Marketing website (saved)" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ Add question" }));
+    fireEvent.change(screen.getByLabelText("Question"), {
+      target: { value: "What is the approved budget?" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add question" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Save brief" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save to account" }));
+
+    expect(
+      (await screen.findAllByText("Your brief was saved to your account.")).length,
+    ).toBeGreaterThan(0);
+    expect(savedPayload).not.toBeNull();
+    expect(savedPayload).toMatchObject({
+      title: "Acme Edited Brief",
+      sourceText: "Build a modern website quickly.",
+    });
+    const savedAnalysis = (savedPayload as unknown as { analysis: { findings: { content: string; citations: { quote: string }[] }[]; questions: { text: string }[] } }).analysis;
+    expect(savedAnalysis.findings.some((f) => f.content === "Marketing website (saved)")).toBe(true);
+    expect(savedAnalysis.findings[0].citations).toEqual([
+      { quote: "website", start: 15, end: 22 },
+    ]);
+    expect(savedAnalysis.questions.some((q) => q.text === "What is the approved budget?")).toBe(true);
+
+    // Clear the workspace and reopen the saved brief.
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.queryByText("Marketing website (saved)")).not.toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Acme Edited Brief" }));
+    expect(
+      await screen.findByText("Saved brief loaded from your account."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Brief title")).toHaveValue("Acme Edited Brief");
+    expect(screen.getByText("Marketing website (saved)")).toBeInTheDocument();
+    expect(screen.getByText("“website”")).toBeInTheDocument();
+    expect(screen.getByText("What is the approved budget?")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(`/api/briefs/${savedBriefId}`);
   });
 });

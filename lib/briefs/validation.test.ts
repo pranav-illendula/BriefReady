@@ -43,8 +43,19 @@ describe("brief save validation", () => {
 
   it("expires and rejects malformed OAuth pending saves", () => {
     const now = 1_000;
+    const analysis = {
+      findings: [
+        {
+          category: "Deliverable",
+          content: "site",
+          status: "confirmed" as const,
+          citations: [{ quote: "site", start: 8, end: 12 }],
+        },
+      ],
+      questions: [{ text: "Which pages?", priority: 1 as const }],
+    };
     const pending = createPendingSave(
-      { id: validId, sourceText: "Build a site", title: "Build a site" },
+      { id: validId, sourceText: "Build a site", title: "Build a site", analysis },
       now,
     );
 
@@ -54,10 +65,59 @@ describe("brief save validation", () => {
     });
     expect(
       parsePendingSave(
+        JSON.stringify({
+          ...pending,
+          analysis: {
+            ...analysis,
+            findings: [
+              {
+                category: "Deliverable",
+                content: "site",
+                status: "confirmed",
+                citations: [{ quote: "wrong", start: 8, end: 13 }],
+              },
+            ],
+          },
+        }),
+        now,
+      ),
+    ).toEqual({ status: "invalid" });
+    expect(
+      parsePendingSave(
         JSON.stringify({ ...pending, expiresAt: now + PENDING_SAVE_TTL_MS }),
         now + PENDING_SAVE_TTL_MS,
       ),
     ).toEqual({ status: "expired" });
     expect(parsePendingSave("{", now)).toEqual({ status: "invalid" });
+  });
+
+  it("validates optional analysis payload and strips citations from Missing items", () => {
+    const result = validateCreateBriefInput({
+      id: validId,
+      sourceText: "Build a site.",
+      title: "Site",
+      analysis: {
+        findings: [
+          {
+            category: "Deliverable",
+            content: "Reviewed site scope",
+            status: "confirmed",
+            citations: [{ quote: "site", start: 8, end: 12 }],
+          },
+          {
+            category: "Deadline",
+            content: "No deadline provided.",
+            status: "missing",
+            citations: [{ quote: "site", start: 8, end: 12 }],
+          },
+        ],
+        questions: [{ text: "When is launch?", priority: 1 }],
+      },
+    });
+
+    expect(result.valid).toBe(true);
+    if (!result.valid) return;
+    expect(result.value.analysis?.findings[0].content).toBe("Reviewed site scope");
+    expect(result.value.analysis?.findings[1].citations).toEqual([]);
   });
 });

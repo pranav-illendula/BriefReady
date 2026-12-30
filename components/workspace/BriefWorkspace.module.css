@@ -508,6 +508,16 @@
   outline-offset: -3px;
 }
 
+.fieldError {
+  margin: 0;
+  padding: 9px 20px;
+  border-top: 1px solid var(--danger-border);
+  background: var(--surface-2);
+  color: var(--danger-text);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .providerControls {
   display: grid;
   gap: 10px;

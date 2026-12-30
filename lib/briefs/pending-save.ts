@@ -1,4 +1,5 @@
-import { isBriefId } from "./validation";
+import type { AnalysisResult } from "../analysis/types";
+import { isBriefId, validateBriefAnalysis } from "./validation";
 
 export const PENDING_SAVE_KEY = "briefready:pending-save";
 export const PENDING_SAVE_TTL_MS = 10 * 60 * 1000;
@@ -7,6 +8,7 @@ export type PendingSave = {
   id: string;
   sourceText: string;
   title: string;
+  analysis?: AnalysisResult;
   expiresAt: number;
 };
 
@@ -55,12 +57,22 @@ export function parsePendingSave(
     return { status: "expired" };
   }
 
+  let analysis: AnalysisResult | undefined;
+  if (pending.analysis !== undefined && pending.analysis !== null) {
+    const checked = validateBriefAnalysis(pending.analysis, pending.sourceText);
+    if (!checked.valid) {
+      return { status: "invalid" };
+    }
+    analysis = checked.value;
+  }
+
   return {
     status: "valid",
     value: {
       id: pending.id,
       sourceText: pending.sourceText,
       title: pending.title,
+      ...(analysis ? { analysis } : {}),
       expiresAt: pending.expiresAt,
     },
   };

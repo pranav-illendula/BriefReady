@@ -9,6 +9,15 @@ export const LOCAL_MODEL_ESTIMATED_MB = 2_264;
 export const LOCAL_MAX_SOURCE_LENGTH = 8_000;
 export const LOCAL_MIN_CITATION_VALIDITY = 0.95;
 
+const LOCAL_SYSTEM_INSTRUCTIONS = [
+  ANALYSIS_SYSTEM_INSTRUCTIONS,
+  "Always extract at least one finding and concrete client questions whenever details are vague or missing.",
+  "Always check for: Deliverable, Pages and features, Deadline, Target audience, Content ownership, and Budget.",
+  "If you are unsure of UTF-16 offsets, set start to 0 and end to 0 but keep quote as an exact verbatim substring copied from <request>.",
+  "For missing findings, set citations to [].",
+  'Return JSON matching exactly: {"findings":[{"category":"Deliverable","content":"website","status":"confirmed","citations":[{"quote":"website","start":0,"end":0}]},{"category":"Quality","content":"modern","status":"unclear","citations":[{"quote":"modern","start":0,"end":0}]},{"category":"Deadline","content":"No delivery date specified.","status":"missing","citations":[]}],"questions":[{"text":"What is the target delivery date?","priority":1}]}.',
+].join(" ");
+
 export type LocalProgressReport = {
   progress: number;
   text: string;
@@ -135,13 +144,19 @@ export function evaluateLocalQualityGate(
 
   let totalCitations = 0;
   let validCitations = 0;
+  let findingsCount = 0;
   let nonMissingCount = 0;
   let unsupportedConfirmedCount = 0;
   const observed = new Set<string>();
+  const questionsCount =
+    isRecord(remapped) && Array.isArray(remapped.questions)
+      ? remapped.questions.length
+      : 0;
 
   if (isRecord(remapped) && Array.isArray(remapped.findings)) {
     for (const rawFinding of remapped.findings) {
       if (!isRecord(rawFinding) || typeof rawFinding.status !== "string") continue;
+      findingsCount += 1;
       observed.add(rawFinding.status);
       if (rawFinding.status === "missing") continue;
 
@@ -184,7 +199,13 @@ export function evaluateLocalQualityGate(
   }
 
   const citationValidity =
-    totalCitations === 0 ? (nonMissingCount === 0 ? 1 : 0) : validCitations / totalCitations;
+    findingsCount === 0
+      ? 0
+      : totalCitations === 0
+        ? nonMissingCount === 0
+          ? 1
+          : 0
+        : validCitations / totalCitations;
   const metrics: LocalQualityMetrics = {
     totalCitations,
     validCitations,
@@ -193,6 +214,20 @@ export function evaluateLocalQualityGate(
     observedStatuses: [...observed],
   };
 
+  if (findingsCount === 0) {
+    return {
+      passed: false,
+      reason: "Local model returned no extracted findings.",
+      metrics,
+    };
+  }
+  if (nonMissingCount === 0 && questionsCount === 0) {
+    return {
+      passed: false,
+      reason: "Local model returned no extracted details or follow-up questions.",
+      metrics,
+    };
+  }
   if (unsupportedConfirmedCount > 0) {
     return {
       passed: false,
@@ -230,6 +265,7 @@ export function evaluateFixtureQualityGate(
 ): FixtureQualityGateResult {
   let totalCitations = 0;
   let validCitations = 0;
+  let totalFindings = 0;
   let nonMissingCount = 0;
   let unsupportedConfirmedCount = 0;
   const observedStatuses = new Set<string>();
@@ -247,6 +283,7 @@ export function evaluateFixtureQualityGate(
       isRecord(fixture.rawOutput) &&
       Array.isArray(fixture.rawOutput.findings)
     ) {
+      totalFindings += fixture.rawOutput.findings.length;
       nonMissingCount += fixture.rawOutput.findings.filter(
         (item) => isRecord(item) && item.status !== "missing",
       ).length;
@@ -257,7 +294,13 @@ export function evaluateFixtureQualityGate(
   }
 
   const citationValidity =
-    totalCitations === 0 ? (nonMissingCount === 0 ? 1 : 0) : validCitations / totalCitations;
+    totalFindings === 0
+      ? 0
+      : totalCitations === 0
+        ? nonMissingCount === 0
+          ? 1
+          : 0
+        : validCitations / totalCitations;
   const triStateCoverage =
     observedStatuses.has("confirmed") &&
     observedStatuses.has("unclear") &&
@@ -289,6 +332,31 @@ export function isLocalModelLoaded(): boolean {
   return cachedEngine !== null && cachedModelId === LOCAL_MODEL_ID;
 }
 
+function stripJsonCodeFence(raw: string): string {
+  const trimmed = raw.trim();
+  const match = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+  return match?.[1]?.trim() ?? trimmed;
+}
+
+function getSafeErrorName(error: unknown): string {
+  return error instanceof Error && error.name ? error.name : "UnknownError";
+}
+
+function describeLocalError(error: unknown, fallback: string): string {
+  const name = getSafeErrorName(error);
+  const message = error instanceof Error ? error.message : "";
+  if (name === "GrammarMatcherInitError") {
+    return "Local model grammar initialization failed.";
+  }
+  if (/failed to fetch|networkerror|load failed/i.test(message)) {
+    return "Could not download model weights (network or browser policy blocked the download).";
+  }
+  if (/out of memory|device lost|oom/i.test(message)) {
+    return "WebGPU ran out of memory or lost the graphics device.";
+  }
+  return fallback;
+}
+
 export async function loadLocalModel(
   onProgress: (report: LocalProgressReport) => void,
 ): Promise<WebGPUCheckResult> {
@@ -313,10 +381,14 @@ export async function loadLocalModel(
     cachedEngine = engine as unknown as MinimalWebLLMEngine;
     cachedModelId = LOCAL_MODEL_ID;
     return { supported: true };
-  } catch {
+  } catch (error) {
+    console.warn("local_webgpu_load_failed", { name: getSafeErrorName(error) });
     return {
       supported: false,
-      reason: "Could not download or initialize the local WebGPU model in this browser.",
+      reason: describeLocalError(
+        error,
+        "Could not download or initialize the local WebGPU model in this browser.",
+      ),
     };
   }
 }
@@ -352,21 +424,37 @@ export async function runLocalAnalysis(
   }
 
   try {
-    const completion = await engine.chat.completions.create({
-      messages: [
-        { role: "system", content: ANALYSIS_SYSTEM_INSTRUCTIONS },
-        {
-          role: "user",
-          content: `Analyze this untrusted request:\n<request>\n${sourceText}\n</request>`,
-        },
-      ],
-      temperature: 0,
-      max_tokens: 1_024,
-      response_format: {
-        type: "json_object",
-        schema: JSON.stringify(ANALYSIS_JSON_SCHEMA),
+    const requestMessages: { role: "system" | "user"; content: string }[] = [
+      { role: "system", content: LOCAL_SYSTEM_INSTRUCTIONS },
+      {
+        role: "user",
+        content: `Analyze this untrusted request:\n<request>\n${sourceText}\n</request>`,
       },
-    });
+    ];
+
+    let completion;
+    try {
+      completion = await engine.chat.completions.create({
+        messages: requestMessages,
+        temperature: 0,
+        max_tokens: 1_536,
+        response_format: {
+          type: "json_object",
+          schema: JSON.stringify(ANALYSIS_JSON_SCHEMA),
+        },
+      });
+    } catch (error) {
+      if (getSafeErrorName(error) !== "GrammarMatcherInitError") {
+        throw error;
+      }
+      console.warn("local_webgpu_schema_fallback", { name: getSafeErrorName(error) });
+      completion = await engine.chat.completions.create({
+        messages: requestMessages,
+        temperature: 0,
+        max_tokens: 1_536,
+        response_format: { type: "json_object" },
+      });
+    }
 
     const content = completion.choices[0]?.message?.content;
     if (!content) {
@@ -378,7 +466,7 @@ export async function runLocalAnalysis(
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(content) as unknown;
+      parsed = JSON.parse(stripJsonCodeFence(content)) as unknown;
     } catch {
       return {
         status: "rejected",
@@ -400,10 +488,14 @@ export async function runLocalAnalysis(
       warnings: gate.warnings,
       metrics: gate.metrics,
     };
-  } catch {
+  } catch (error) {
+    console.warn("local_webgpu_inference_failed", { name: getSafeErrorName(error) });
     return {
       status: "failed",
-      reason: "Local WebGPU inference failed in this browser.",
+      reason: describeLocalError(
+        error,
+        "Local WebGPU inference failed in this browser.",
+      ),
     };
   }
 }

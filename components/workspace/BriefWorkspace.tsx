@@ -130,6 +130,7 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
   const [request, setRequest] = useState("");
   const [reviewMode, setReviewMode] = useState<ReviewMode>("empty");
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
+  const [analysisTitle, setAnalysisTitle] = useState<string | undefined>(undefined);
   const [analysisVersion, setAnalysisVersion] = useState(0);
   const [analysisDisclosure, setAnalysisDisclosure] = useState(
     "Deterministic analysis · no hosted AI provider was used.",
@@ -146,6 +147,7 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
   const [localStatusText, setLocalStatusText] = useState("");
   const [localSupportReason, setLocalSupportReason] = useState("");
   const [theme, setTheme] = useState<ThemeMode>("dark");
+  const [requestError, setRequestError] = useState("");
   const [notice, setNotice] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [currentUser, setCurrentUser] = useState<WorkspaceUser | null>(initialUser);
@@ -161,6 +163,9 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const pendingSaveProcessed = useRef(false);
   const analysisRunId = useRef(0);
+  const draftTitleRef = useRef<string | undefined>(undefined);
+  const draftAnalysisRef = useRef<AnalysisResult | null>(null);
+  const requestInputRef = useRef<HTMLTextAreaElement | null>(null);
   const saveDialogRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -288,6 +293,7 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
             id: pending.value.id,
             sourceText: pending.value.sourceText,
             title: pending.value.title,
+            ...(pending.value.analysis ? { analysis: pending.value.analysis } : {}),
           }),
         });
         if (!response.ok) {
@@ -308,7 +314,21 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
           pendingCopyRemains = true;
         }
         setRequest(pending.value.sourceText);
-        setReviewMode("empty");
+        if (pending.value.analysis) {
+          draftTitleRef.current = pending.value.title;
+          draftAnalysisRef.current = pending.value.analysis;
+          setAnalysisTitle(pending.value.title);
+          setAnalysisResult(pending.value.analysis);
+          setAnalysisVersion((version) => version + 1);
+          setAnalysisDisclosure("Saved brief loaded from your account.");
+          setReviewMode("analysis");
+        } else {
+          draftTitleRef.current = undefined;
+          draftAnalysisRef.current = null;
+          setAnalysisTitle(undefined);
+          setAnalysisResult(null);
+          setReviewMode("empty");
+        }
         setNotice(
           pendingCopyRemains
             ? "Your brief was saved, but the temporary browser copy could not be cleared."
@@ -389,9 +409,13 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
     analysisRunId.current += 1;
     setIsLoading(false);
     setRequest(exampleRequest ?? "");
+    draftTitleRef.current = undefined;
+    draftAnalysisRef.current = null;
+    setAnalysisTitle(undefined);
     setAnalysisResult(null);
     setAnalysisDisclosure("Deterministic analysis · no hosted AI provider was used.");
     setReviewMode("sample");
+    setRequestError("");
     setNotice("");
     setHostedConsent(false);
     setUnredactedConsent(false);
@@ -402,9 +426,15 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
     analysisRunId.current += 1;
     setIsLoading(false);
     setRequest(value);
+    draftTitleRef.current = undefined;
+    draftAnalysisRef.current = null;
+    setAnalysisTitle(undefined);
     setAnalysisResult(null);
     setAnalysisDisclosure("Deterministic analysis · no hosted AI provider was used.");
     setReviewMode("empty");
+    if (value === "" || value.trim().length > 0) {
+      setRequestError("");
+    }
     setNotice("");
     setHostedConsent(false);
     setUnredactedConsent(false);
@@ -460,9 +490,12 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
 
   async function handleAnalyze() {
     if (!request.trim()) {
-      setNotice("Paste a project request before starting a review.");
+      setRequestError("Please enter a brief before analyzing.");
+      setNotice("");
+      requestInputRef.current?.focus();
       return;
     }
+    setRequestError("");
     if (selectedProvider === "gemini" && !hostedConsent) {
       setNotice(
         "Confirm that you want to send this request to Google Gemini before starting Hosted AI.",
@@ -494,6 +527,9 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
             setNotice("Local analysis failed and deterministic fallback could not validate.");
             return;
           }
+          draftTitleRef.current = undefined;
+          draftAnalysisRef.current = deterministic.value;
+          setAnalysisTitle(undefined);
           setAnalysisResult(deterministic.value);
           setAnalysisVersion((version) => version + 1);
           setAnalysisDisclosure(
@@ -537,6 +573,9 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
           localFallback(localOutcome.reason);
           return;
         }
+        draftTitleRef.current = undefined;
+        draftAnalysisRef.current = localOutcome.analysis;
+        setAnalysisTitle(undefined);
         setAnalysisResult(localOutcome.analysis);
         setAnalysisVersion((version) => version + 1);
         setAnalysisDisclosure(
@@ -604,6 +643,9 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
         setNotice("The analysis response failed validation. Please try again.");
         return;
       }
+      draftTitleRef.current = undefined;
+      draftAnalysisRef.current = checked.value;
+      setAnalysisTitle(undefined);
       setAnalysisResult(checked.value);
       setAnalysisVersion((version) => version + 1);
       setRequiresUnredactedConsent(false);
@@ -655,19 +697,32 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
     setSaveDialogOpen(true);
   }
 
+  function getCurrentSavePayload() {
+    const title =
+      (draftTitleRef.current ?? "").trim().slice(0, 120) ||
+      request.split(/\r?\n/, 1)[0]?.trim().slice(0, 120) ||
+      "Untitled brief";
+    const analysis =
+      reviewMode === "analysis"
+        ? (draftAnalysisRef.current ?? analysisResult ?? undefined)
+        : undefined;
+    return {
+      sourceText: request,
+      title,
+      ...(analysis ? { analysis } : {}),
+    };
+  }
+
   async function saveBrief() {
     if (!currentUser) return;
     setIsSaving(true);
     try {
       const id = crypto.randomUUID();
+      const payload = getCurrentSavePayload();
       const response = await fetch("/api/briefs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id,
-          sourceText: request,
-          title: request.split(/\r?\n/, 1)[0]?.trim().slice(0, 120) || "Untitled brief",
-        }),
+        body: JSON.stringify({ id, ...payload }),
       });
       if (!response.ok) {
         setNotice(await readApiError(response, "The brief could not be saved."));
@@ -717,11 +772,10 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
     }
 
     try {
+      const payload = getCurrentSavePayload();
       const pending = createPendingSave({
         id: crypto.randomUUID(),
-        sourceText: request,
-        title:
-          request.split(/\r?\n/, 1)[0]?.trim().slice(0, 120) || "Untitled brief",
+        ...payload,
       });
       window.sessionStorage.setItem(PENDING_SAVE_KEY, JSON.stringify(pending));
     } catch {
@@ -761,15 +815,34 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
         return;
       }
       const result = (await response.json()) as {
-        brief: { source_text: string };
+        brief: { source_text: string; title?: string };
+        analysis?: AnalysisResult | null;
       };
       analysisRunId.current += 1;
       setIsLoading(false);
       setRequest(result.brief.source_text);
-      setAnalysisResult(null);
-      setReviewMode("empty");
+      setRequestError("");
       setSavedBriefsOpen(false);
-      setNotice("Saved request loaded. Review it before sharing.");
+      if (
+        result.analysis &&
+        (result.analysis.findings.length > 0 || result.analysis.questions.length > 0)
+      ) {
+        draftTitleRef.current = result.brief.title;
+        draftAnalysisRef.current = result.analysis;
+        setAnalysisTitle(result.brief.title);
+        setAnalysisResult(result.analysis);
+        setAnalysisVersion((version) => version + 1);
+        setAnalysisDisclosure("Saved brief loaded from your account.");
+        setReviewMode("analysis");
+        setNotice("Saved brief and review loaded. Review it before sharing.");
+      } else {
+        draftTitleRef.current = undefined;
+        draftAnalysisRef.current = null;
+        setAnalysisTitle(undefined);
+        setAnalysisResult(null);
+        setReviewMode("empty");
+        setNotice("Saved request loaded. No saved analysis was attached to this brief.");
+      }
     } catch {
       setNotice("The saved brief could not be loaded because the server could not be reached.");
     }
@@ -1010,19 +1083,34 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
               Paste a project request
             </label>
             <textarea
+              ref={requestInputRef}
               id="project-request"
+              name="projectRequest"
               className={styles.requestInput}
               value={request}
               onChange={(event) => handleRequestChange(event.target.value)}
               placeholder="Paste a client message, email, or project request…"
+              aria-invalid={Boolean(requestError)}
+              aria-describedby={requestError ? "project-request-error" : undefined}
               spellCheck
             />
+            {requestError && (
+              <p
+                id="project-request-error"
+                className={styles.fieldError}
+                role="alert"
+                aria-live="polite"
+              >
+                {requestError}
+              </p>
+            )}
 
             <div className={styles.providerControls}>
               <label className={styles.providerSelectLabel} htmlFor="analysis-provider">
                 Analysis method
                 <select
                   id="analysis-provider"
+                  name="analysisProvider"
                   className={styles.providerSelect}
                   value={selectedProvider}
                   onChange={(event) => {
@@ -1050,8 +1138,10 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
               </label>
               {selectedProvider === "gemini" && (
                 <div className={styles.consentGroup}>
-                  <label className={styles.consentLabel}>
+                  <label className={styles.consentLabel} htmlFor="gemini-hosted-consent">
                     <input
+                      id="gemini-hosted-consent"
+                      name="geminiHostedConsent"
                       type="checkbox"
                       checked={hostedConsent}
                       onChange={(event) => {
@@ -1066,8 +1156,10 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
                     </span>
                   </label>
                   {requiresUnredactedConsent && (
-                    <label className={styles.consentLabel}>
+                    <label className={styles.consentLabel} htmlFor="gemini-unredacted-consent">
                       <input
+                        id="gemini-unredacted-consent"
+                        name="geminiUnredactedConsent"
                         type="checkbox"
                         checked={unredactedConsent}
                         disabled={!hostedConsent}
@@ -1083,8 +1175,10 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
               )}
               {selectedProvider === "local" && (
                 <div className={styles.localModelCard}>
-                  <label className={styles.consentLabel}>
+                  <label className={styles.consentLabel} htmlFor="local-webgpu-consent">
                     <input
+                      id="local-webgpu-consent"
+                      name="localWebgpuConsent"
                       type="checkbox"
                       checked={localConsent}
                       onChange={(event) => setLocalConsent(event.target.checked)}
@@ -1233,6 +1327,11 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
                 result={analysisResult}
                 sourceText={request}
                 disclosure={analysisDisclosure}
+                initialTitle={analysisTitle}
+                onDraftChange={({ title, analysis }) => {
+                  draftTitleRef.current = title;
+                  draftAnalysisRef.current = analysis;
+                }}
                 onStatusPill={(tone, children) => (
                   <StatusPill tone={tone}>{children}</StatusPill>
                 )}

@@ -2,11 +2,51 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import type { Database } from "./lib/supabase/database.types";
 import { getSupabaseConfig } from "./lib/supabase/config";
+import {
+  buildContentSecurityPolicy,
+  HSTS_HEADER_VALUE,
+  shouldEnableHttpsHardening,
+  STATIC_SECURITY_HEADERS,
+} from "./lib/security/headers";
+
+function applySecurityHeaders(request: NextRequest, response: NextResponse) {
+  const rawHost = request.headers.get("host")?.trim();
+  let hostname = request.nextUrl.hostname;
+  if (rawHost) {
+    try {
+      hostname = new URL(`http://${rawHost}`).hostname;
+    } catch {
+      hostname = request.nextUrl.hostname;
+    }
+  }
+  const enableHttpsHardening = shouldEnableHttpsHardening({
+    nodeEnv: process.env.NODE_ENV,
+    protocol: request.nextUrl.protocol,
+    forwardedProto: request.headers.get("x-forwarded-proto"),
+    hostname,
+  });
+
+  for (const header of STATIC_SECURITY_HEADERS) {
+    response.headers.set(header.key, header.value);
+  }
+  response.headers.set(
+    "Content-Security-Policy",
+    buildContentSecurityPolicy({
+      upgradeInsecureRequests: enableHttpsHardening,
+    }),
+  );
+  if (enableHttpsHardening) {
+    response.headers.set("Strict-Transport-Security", HSTS_HEADER_VALUE);
+  } else {
+    response.headers.delete("Strict-Transport-Security");
+  }
+  return response;
+}
 
 export async function proxy(request: NextRequest) {
   const config = getSupabaseConfig();
   if (config.status !== "ready") {
-    return NextResponse.next({ request });
+    return applySecurityHeaders(request, NextResponse.next({ request }));
   }
 
   let response = NextResponse.next({ request });
@@ -29,7 +69,7 @@ export async function proxy(request: NextRequest) {
   });
 
   await supabase.auth.getClaims();
-  return response;
+  return applySecurityHeaders(request, response);
 }
 
 export const config = {

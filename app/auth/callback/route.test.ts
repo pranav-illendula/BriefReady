@@ -21,8 +21,13 @@ beforeEach(() => {
 });
 
 describe("GET /auth/callback", () => {
-  it("blocks external, protocol-relative, and backslash open redirects", async () => {
-    for (const next of ["https://evil.example", "//evil.example", "/\\evil.example"]) {
+  it("blocks external, protocol-relative, backslash, and control-character open redirects", async () => {
+    for (const next of [
+      "https://evil.example",
+      "//evil.example",
+      "/\\evil.example",
+      "/\t/evil.example",
+    ]) {
       const response = await GET(
         new NextRequest(
           `http://localhost:3000/auth/callback?error=access_denied&next=${encodeURIComponent(next)}`,
@@ -33,6 +38,28 @@ describe("GET /auth/callback", () => {
         "http://localhost:3000/?auth_error=google_sign_in_cancelled",
       );
     }
+  });
+
+  it("preserves safe internal relative paths including query parameters", async () => {
+    const plain = await GET(
+      new NextRequest(
+        "http://localhost:3000/auth/callback?next=%2Fsafe-path",
+      ),
+    );
+    expect(plain.status).toBe(307);
+    expect(plain.headers.get("location")).toBe(
+      "http://localhost:3000/safe-path?auth_error=missing_auth_code",
+    );
+
+    const withQuery = await GET(
+      new NextRequest(
+        `http://localhost:3000/auth/callback?next=${encodeURIComponent("/safe-path?tab=briefs")}`,
+      ),
+    );
+    expect(withQuery.status).toBe(307);
+    expect(withQuery.headers.get("location")).toBe(
+      "http://localhost:3000/safe-path?tab=briefs&auth_error=missing_auth_code",
+    );
   });
 
   it("reports missing auth code and unconfigured Supabase safely", async () => {
@@ -63,9 +90,13 @@ describe("GET /auth/callback", () => {
     });
 
     const response = await GET(
-      new NextRequest("http://localhost:3000/auth/callback?code=valid-code&next=%2F"),
+      new NextRequest(
+        `http://localhost:3000/auth/callback?code=valid-code&next=${encodeURIComponent("/safe-path?tab=briefs")}`,
+      ),
     );
     expect(exchangeCodeForSession).toHaveBeenCalledWith("valid-code");
-    expect(response.headers.get("location")).toBe("http://localhost:3000/");
+    expect(response.headers.get("location")).toBe(
+      "http://localhost:3000/safe-path?tab=briefs",
+    );
   });
 });

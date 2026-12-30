@@ -7,13 +7,19 @@ function safeReturnPath(value: string | null): string {
     !value ||
     !value.startsWith("/") ||
     value.startsWith("//") ||
-    value.includes("\\")
+    value.includes("\\") ||
+    /[\u0000-\u001f\u007f]/.test(value)
   ) {
     return "/";
   }
-  const parsed = new URL(value, "https://briefready.invalid");
+  let parsed: URL;
+  try {
+    parsed = new URL(value, "https://briefready.invalid");
+  } catch {
+    return "/";
+  }
   if (parsed.origin !== "https://briefready.invalid") return "/";
-  return value;
+  return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
 
 export async function GET(request: NextRequest) {

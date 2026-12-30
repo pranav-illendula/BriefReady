@@ -17,8 +17,35 @@ type EditableBriefReviewProps = {
   result: AnalysisResult;
   sourceText: string;
   disclosure: string;
+  initialTitle?: string;
+  onDraftChange?: (draft: { title: string; analysis: AnalysisResult }) => void;
   onStatusPill: (tone: FindingStatus, children: ReactNode) => ReactNode;
 };
+
+function toAnalysisPayload(
+  findings: EditableFinding[],
+  questions: EditableQuestion[],
+): AnalysisResult {
+  return {
+    findings: findings.map((finding) => ({
+      category: finding.category,
+      content: finding.content,
+      status: finding.status,
+      citations:
+        finding.status === "missing"
+          ? []
+          : finding.citations.map((citation) => ({
+              quote: citation.quote,
+              start: citation.start,
+              end: citation.end,
+            })),
+    })),
+    questions: sortQuestionsByPriority(questions).map((question) => ({
+      text: question.text,
+      priority: question.priority,
+    })),
+  };
+}
 
 type FindingDraft = {
   category: string;
@@ -50,6 +77,8 @@ export function EditableBriefReview({
   result,
   sourceText,
   disclosure,
+  initialTitle,
+  onDraftChange,
   onStatusPill,
 }: EditableBriefReviewProps) {
   const [findings, setFindings] = useState<EditableFinding[]>(
@@ -58,7 +87,9 @@ export function EditableBriefReview({
   const [questions, setQuestions] = useState<EditableQuestion[]>(
     () => createEditableBrief(result).questions,
   );
-  const [briefTitle, setBriefTitle] = useState(() => deriveBriefTitle(sourceText));
+  const [briefTitle, setBriefTitle] = useState(() =>
+    deriveBriefTitle(sourceText, initialTitle),
+  );
   const [hasEdits, setHasEdits] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
@@ -96,6 +127,17 @@ export function EditableBriefReview({
     setErrorMessage("");
   }
 
+  function emitDraftChange(
+    nextTitle: string,
+    nextFindings: EditableFinding[],
+    nextQuestions: EditableQuestion[],
+  ) {
+    onDraftChange?.({
+      title: deriveBriefTitle(sourceText, nextTitle),
+      analysis: toAnalysisPayload(nextFindings, nextQuestions),
+    });
+  }
+
   function startEditFinding(finding: EditableFinding) {
     clearFeedback();
     setAddingFinding(false);
@@ -114,19 +156,19 @@ export function EditableBriefReview({
       setErrorMessage("Enter both a category and detail text before saving.");
       return;
     }
-    setFindings((current) =>
-      current.map((finding) =>
-        finding.id === id
-          ? {
-              ...finding,
-              category,
-              content,
-              status: findingDraft.status,
-              edited: true,
-            }
-          : finding,
-      ),
+    const nextFindings = findings.map((finding) =>
+      finding.id === id
+        ? {
+            ...finding,
+            category,
+            content,
+            status: findingDraft.status,
+            edited: true,
+          }
+        : finding,
     );
+    setFindings(nextFindings);
+    emitDraftChange(briefTitle, nextFindings, questions);
     setEditingFindingId(null);
     setHasEdits(true);
     setErrorMessage("");
@@ -134,7 +176,9 @@ export function EditableBriefReview({
   }
 
   function removeFinding(finding: EditableFinding) {
-    setFindings((current) => current.filter((item) => item.id !== finding.id));
+    const nextFindings = findings.filter((item) => item.id !== finding.id);
+    setFindings(nextFindings);
+    emitDraftChange(briefTitle, nextFindings, questions);
     if (editingFindingId === finding.id) setEditingFindingId(null);
     setHasEdits(true);
     setErrorMessage("");
@@ -148,8 +192,8 @@ export function EditableBriefReview({
       setErrorMessage("Enter both a category and detail text to add a finding.");
       return;
     }
-    setFindings((current) => [
-      ...current,
+    const nextFindings: EditableFinding[] = [
+      ...findings,
       {
         id: createItemId("finding"),
         category,
@@ -158,7 +202,9 @@ export function EditableBriefReview({
         citations: [],
         added: true,
       },
-    ]);
+    ];
+    setFindings(nextFindings);
+    emitDraftChange(briefTitle, nextFindings, questions);
     setNewFinding({ category: "", content: "", status: "unclear" });
     setAddingFinding(false);
     setHasEdits(true);
@@ -179,20 +225,20 @@ export function EditableBriefReview({
       setErrorMessage("Enter question text before saving.");
       return;
     }
-    setQuestions((current) =>
-      sortQuestionsByPriority(
-        current.map((question) =>
-          question.id === id
-            ? {
-                ...question,
-                text,
-                priority: questionDraft.priority,
-                edited: true,
-              }
-            : question,
-        ),
+    const nextQuestions = sortQuestionsByPriority(
+      questions.map((question) =>
+        question.id === id
+          ? {
+              ...question,
+              text,
+              priority: questionDraft.priority,
+              edited: true,
+            }
+          : question,
       ),
     );
+    setQuestions(nextQuestions);
+    emitDraftChange(briefTitle, findings, nextQuestions);
     setEditingQuestionId(null);
     setHasEdits(true);
     setErrorMessage("");
@@ -202,20 +248,22 @@ export function EditableBriefReview({
   function changeQuestionPriority(id: string, value: string) {
     if (!isPriority(value)) return;
     const priority = Number(value) as AnalysisQuestion["priority"];
-    setQuestions((current) =>
-      sortQuestionsByPriority(
-        current.map((question) =>
-          question.id === id ? { ...question, priority, edited: true } : question,
-        ),
+    const nextQuestions = sortQuestionsByPriority(
+      questions.map((question) =>
+        question.id === id ? { ...question, priority, edited: true } : question,
       ),
     );
+    setQuestions(nextQuestions);
+    emitDraftChange(briefTitle, findings, nextQuestions);
     setHasEdits(true);
     setErrorMessage("");
     setFeedback(`Question priority set to P${priority}.`);
   }
 
   function removeQuestion(id: string) {
-    setQuestions((current) => current.filter((question) => question.id !== id));
+    const nextQuestions = questions.filter((question) => question.id !== id);
+    setQuestions(nextQuestions);
+    emitDraftChange(briefTitle, findings, nextQuestions);
     if (editingQuestionId === id) setEditingQuestionId(null);
     setHasEdits(true);
     setErrorMessage("");
@@ -228,17 +276,17 @@ export function EditableBriefReview({
       setErrorMessage("Enter question text before adding.");
       return;
     }
-    setQuestions((current) =>
-      sortQuestionsByPriority([
-        ...current,
-        {
-          id: createItemId("question"),
-          text,
-          priority: newQuestion.priority,
-          added: true,
-        },
-      ]),
-    );
+    const nextQuestions = sortQuestionsByPriority([
+      ...questions,
+      {
+        id: createItemId("question"),
+        text,
+        priority: newQuestion.priority,
+        added: true,
+      },
+    ]);
+    setQuestions(nextQuestions);
+    emitDraftChange(briefTitle, findings, nextQuestions);
     setNewQuestion({ text: "", priority: 2 });
     setAddingQuestion(false);
     setHasEdits(true);
@@ -248,9 +296,11 @@ export function EditableBriefReview({
 
   function resetEdits() {
     const fresh = createEditableBrief(result);
+    const freshTitle = deriveBriefTitle(sourceText, initialTitle);
     setFindings(fresh.findings);
     setQuestions(fresh.questions);
-    setBriefTitle(deriveBriefTitle(sourceText));
+    setBriefTitle(freshTitle);
+    emitDraftChange(freshTitle, fresh.findings, fresh.questions);
     setEditingFindingId(null);
     setAddingFinding(false);
     setEditingQuestionId(null);
@@ -314,12 +364,15 @@ export function EditableBriefReview({
           Brief title
           <input
             id="brief-export-title"
+            name="briefTitle"
             className={styles.inlineInput}
             type="text"
             maxLength={120}
             value={briefTitle}
             onChange={(event) => {
-              setBriefTitle(event.target.value);
+              const nextTitle = event.target.value;
+              setBriefTitle(nextTitle);
+              emitDraftChange(nextTitle, findings, questions);
               setHasEdits(true);
             }}
             placeholder="Untitled brief"
@@ -394,9 +447,11 @@ export function EditableBriefReview({
             }}
           >
             <div className={styles.editGrid}>
-              <label className={styles.editField}>
+              <label className={styles.editField} htmlFor="new-finding-category">
                 Category
                 <input
+                  id="new-finding-category"
+                  name="newFindingCategory"
                   className={styles.inlineInput}
                   type="text"
                   maxLength={80}
@@ -407,9 +462,11 @@ export function EditableBriefReview({
                   placeholder="e.g. Budget, Timeline, Scope"
                 />
               </label>
-              <label className={styles.editField}>
+              <label className={styles.editField} htmlFor="new-finding-status">
                 Status
                 <select
+                  id="new-finding-status"
+                  name="newFindingStatus"
                   className={styles.inlineSelect}
                   value={newFinding.status}
                   onChange={(event) => {
@@ -424,9 +481,11 @@ export function EditableBriefReview({
                 </select>
               </label>
             </div>
-            <label className={styles.editField}>
+            <label className={styles.editField} htmlFor="new-finding-detail">
               Detail
               <textarea
+                id="new-finding-detail"
+                name="newFindingDetail"
                 className={styles.inlineTextarea}
                 maxLength={500}
                 rows={2}
@@ -472,9 +531,11 @@ export function EditableBriefReview({
                   }}
                 >
                   <div className={styles.editGrid}>
-                    <label className={styles.editField}>
+                    <label className={styles.editField} htmlFor={`edit-finding-category-${finding.id}`}>
                       Category
                       <input
+                        id={`edit-finding-category-${finding.id}`}
+                        name={`editFindingCategory-${finding.id}`}
                         className={styles.inlineInput}
                         type="text"
                         maxLength={80}
@@ -487,9 +548,11 @@ export function EditableBriefReview({
                         }
                       />
                     </label>
-                    <label className={styles.editField}>
+                    <label className={styles.editField} htmlFor={`edit-finding-status-${finding.id}`}>
                       Status
                       <select
+                        id={`edit-finding-status-${finding.id}`}
+                        name={`editFindingStatus-${finding.id}`}
                         className={styles.inlineSelect}
                         value={findingDraft.status}
                         onChange={(event) => {
@@ -507,9 +570,11 @@ export function EditableBriefReview({
                       </select>
                     </label>
                   </div>
-                  <label className={styles.editField}>
+                  <label className={styles.editField} htmlFor={`edit-finding-detail-${finding.id}`}>
                     Detail
                     <textarea
+                      id={`edit-finding-detail-${finding.id}`}
+                      name={`editFindingDetail-${finding.id}`}
                       className={styles.inlineTextarea}
                       maxLength={500}
                       rows={2}
@@ -638,9 +703,11 @@ export function EditableBriefReview({
             }}
           >
             <div className={styles.editGrid}>
-              <label className={styles.editField}>
+              <label className={styles.editField} htmlFor="new-question-priority">
                 Priority
                 <select
+                  id="new-question-priority"
+                  name="newQuestionPriority"
                   className={styles.inlineSelect}
                   value={String(newQuestion.priority)}
                   onChange={(event) => {
@@ -657,9 +724,11 @@ export function EditableBriefReview({
                 </select>
               </label>
             </div>
-            <label className={styles.editField}>
+            <label className={styles.editField} htmlFor="new-question-text">
               Question
               <textarea
+                id="new-question-text"
+                name="newQuestionText"
                 className={styles.inlineTextarea}
                 maxLength={500}
                 rows={2}
@@ -700,9 +769,11 @@ export function EditableBriefReview({
                       if (event.key === "Escape") setEditingQuestionId(null);
                     }}
                   >
-                    <label className={styles.editField}>
+                    <label className={styles.editField} htmlFor={`edit-question-priority-${question.id}`}>
                       Priority
                       <select
+                        id={`edit-question-priority-${question.id}`}
+                        name={`editQuestionPriority-${question.id}`}
                         className={styles.inlineSelect}
                         value={String(questionDraft.priority)}
                         onChange={(event) => {
@@ -718,9 +789,11 @@ export function EditableBriefReview({
                         <option value="3">P3 · Low</option>
                       </select>
                     </label>
-                    <label className={styles.editField}>
+                    <label className={styles.editField} htmlFor={`edit-question-text-${question.id}`}>
                       Question
                       <textarea
+                        id={`edit-question-text-${question.id}`}
+                        name={`editQuestionText-${question.id}`}
                         className={styles.inlineTextarea}
                         maxLength={500}
                         rows={2}
@@ -753,6 +826,8 @@ export function EditableBriefReview({
                 ) : (
                   <>
                     <select
+                      id={`question-priority-${question.id}`}
+                      name={`questionPriority-${question.id}`}
                       className={styles.prioritySelect}
                       aria-label={`Priority for question: ${question.text}`}
                       value={String(question.priority)}
