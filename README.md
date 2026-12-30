@@ -4,7 +4,7 @@ BriefReady helps freelancers and small teams turn a project request into a revie
 
 ## Current phase
 
-Phase 4 adds optional, explicitly consented OpenAI and Gemini analysis alongside deterministic analysis. Hosted provider results are validated against the original request; Local AI is still a later phase. The illustrative sample remains separate from generated analysis.
+Phase 5 adds inline brief editing, prioritized questions (`P1`–`P3`), clipboard copy, and plain-text export alongside deterministic analysis and optional consented Hosted AI (configured for Google Gemini). Local AI is still a later phase. The illustrative sample remains separate from generated analysis.
 
 ## Run locally
 
@@ -30,7 +30,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 The **Analysis method** defaults to deterministic processing, which sends the request only to BriefReady's `/api/analyze` endpoint and does not call an external model. Choosing OpenAI or Gemini requires a fresh, explicit consent before the request is sent. The consent identifies the selected provider and discloses best-effort PII redaction (patterns plus named-entity recognition), with no preview and no guarantee of anonymization. PII scanning runs only for Hosted AI, never deterministic or Local AI. If the scanner fails, no provider request is made unless the user separately consents to unredacted pass-through. Provider selection never silently switches to the other provider.
 
-OpenAI uses the Responses API (default model `gpt-4.1-mini`); Gemini uses the Interactions API (default model `gemini-2.5-flash-lite`). Optional `OPENAI_MODEL` and `GEMINI_MODEL` values can override these defaults. Keep both API keys server-side. Hosted requests are limited to 20,000 characters and 2,048 output tokens. Model output must pass strict shape, exact quote/offset, and literal-evidence validation against the original request. Citations that overlap a redacted span are not remapped and cannot support Confirmed findings. If a provider fails or its output is invalid, the user receives deterministic analysis instead; text is never sent to the other provider as fallback.
+OpenAI uses the Responses API (default model `gpt-4.1-mini`); Gemini uses the stateless `generateContent` API (default model `gemini-2.5-flash-lite`). Optional `OPENAI_MODEL` and `GEMINI_MODEL` values can override these defaults. Keep API keys server-side. Hosted requests are limited to 20,000 characters and 2,048 output tokens. Model output must pass strict shape, exact quote/offset, and literal-evidence validation against the original request. Citations that overlap a redacted span are not remapped and cannot support Confirmed findings. If a provider fails, rate-limits, or returns invalid output, the user receives deterministic analysis instead; text is never sent to another provider as fallback.
 
 Before enabling Hosted AI, apply [`supabase/migrations/20261231000000_hosted_ai_usage.sql`](./supabase/migrations/20261231000000_hosted_ai_usage.sql) after the existing schema migration, then configure `SUPABASE_SERVICE_ROLE_KEY`, `OPENAI_API_KEY`, and/or `GEMINI_API_KEY` as server-only environment variables. This migration adds shared atomic request limits of 10 requests per client address per UTC day and 500 per project per UTC day. It stores only daily request/token aggregates and an HMAC of the client address, never the raw address or request text; rows older than 30 days are removed when a new reservation is processed. If quota controls are unavailable or exhausted, the request is not sent to a provider and deterministic analysis is returned. Live provider behavior requires valid provider credentials and has not been verified without them.
 
@@ -50,4 +50,4 @@ npm run build
 - Request fixtures live in [fixtures/requests.json](./fixtures/requests.json).
 - Phase progression and approval gates are recorded in [AGENTS.md](./AGENTS.md).
 
-Hosted AI, local WebGPU inference, and generated request analysis are planned phases and are not available yet.
+Local WebGPU inference and live end-to-end testing of Google OAuth / Gemini remain pending.

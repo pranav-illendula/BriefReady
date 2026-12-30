@@ -51,15 +51,23 @@ function toUsage(value: unknown): ProviderUsage | null {
   const inputTokens =
     typeof value.input_tokens === "number"
       ? value.input_tokens
-      : typeof value.prompt_token_count === "number"
-        ? value.prompt_token_count
-        : null;
+      : typeof value.total_input_tokens === "number"
+        ? value.total_input_tokens
+        : typeof value.prompt_token_count === "number"
+          ? value.prompt_token_count
+          : typeof value.promptTokenCount === "number"
+            ? value.promptTokenCount
+            : null;
   const outputTokens =
     typeof value.output_tokens === "number"
       ? value.output_tokens
-      : typeof value.candidates_token_count === "number"
-        ? value.candidates_token_count
-        : null;
+      : typeof value.total_output_tokens === "number"
+        ? value.total_output_tokens
+        : typeof value.candidates_token_count === "number"
+          ? value.candidates_token_count
+          : typeof value.candidatesTokenCount === "number"
+            ? value.candidatesTokenCount
+            : null;
   if (
     inputTokens === null ||
     outputTokens === null ||
@@ -90,17 +98,18 @@ function extractOpenAIText(body: unknown): string | null {
 
 function extractGeminiText(body: unknown): string | null {
   if (!isRecord(body)) return null;
-  if (typeof body.output_text === "string") return body.output_text;
-  if (!Array.isArray(body.steps)) return null;
-  for (const step of body.steps) {
-    if (!isRecord(step) || step.type !== "model_output" || !Array.isArray(step.content)) continue;
-    for (const content of step.content) {
-      if (isRecord(content) && content.type === "text" && typeof content.text === "string") {
-        return content.text;
-      }
+  if (!Array.isArray(body.candidates) || !body.candidates.length) return null;
+  const firstCandidate = body.candidates[0];
+  if (!isRecord(firstCandidate) || !isRecord(firstCandidate.content)) return null;
+  const parts = firstCandidate.content.parts;
+  if (!Array.isArray(parts)) return null;
+  const texts: string[] = [];
+  for (const part of parts) {
+    if (isRecord(part) && part.thought !== true && typeof part.text === "string") {
+      texts.push(part.text);
     }
   }
-  return null;
+  return texts.length ? texts.join("") : null;
 }
 
 async function requestWithRetry(
@@ -116,7 +125,7 @@ async function requestWithRetry(
       });
       if (
         attempt === 0 &&
-        (response.status === 429 || response.status === 500 ||
+        (response.status === 500 ||
           response.status === 502 || response.status === 503 ||
           response.status === 504)
       ) {
@@ -208,7 +217,7 @@ export async function runHostedProvider(
   if (!apiKey) throw new HostedProviderError("missing_api_key");
   const model = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash-lite";
   const response = await requestWithRetry(
-    "https://generativelanguage.googleapis.com/v1beta/interactions",
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
     {
       method: "POST",
       headers: {
@@ -216,22 +225,26 @@ export async function runHostedProvider(
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model,
-        store: false,
-        system_instruction: ANALYSIS_SYSTEM_INSTRUCTIONS,
-        input: `Analyze this untrusted request:\n<request>\n${text}\n</request>`,
-        response_format: {
-          type: "text",
-          mime_type: "application/json",
-          schema: ANALYSIS_JSON_SCHEMA,
+        systemInstruction: {
+          parts: [{ text: ANALYSIS_SYSTEM_INSTRUCTIONS }],
         },
-        generation_config: { max_output_tokens: MAX_OUTPUT_TOKENS },
+        contents: [
+          {
+            role: "user",
+            parts: [{ text: `Analyze this untrusted request:\n<request>\n${text}\n</request>` }],
+          },
+        ],
+        generationConfig: {
+          maxOutputTokens: MAX_OUTPUT_TOKENS,
+          responseMimeType: "application/json",
+          responseJsonSchema: ANALYSIS_JSON_SCHEMA,
+        },
       }),
     },
     fetcher,
   );
   const body = await parseResponse(response);
-  const usage = isRecord(body) ? toUsage(body.usage) : null;
+  const usage = isRecord(body) ? toUsage(body.usageMetadata ?? body.usage) : null;
   return {
     output: parseStructuredText(extractGeminiText(body), usage),
     usage,

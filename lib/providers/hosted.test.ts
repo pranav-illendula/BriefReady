@@ -46,13 +46,22 @@ describe("runHostedProvider", () => {
     });
   });
 
-  it("uses Gemini Interactions with structured output and bounded generation", async () => {
+  it("uses Gemini generateContent with structured JSON schema output and usageMetadata parsing", async () => {
     vi.stubEnv("GEMINI_API_KEY", "test-gemini-key");
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(
         JSON.stringify({
-          output_text: JSON.stringify(validAnalysis),
-          usage: { input_tokens: 9, output_tokens: 11 },
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { text: "internal reasoning", thought: true },
+                  { text: JSON.stringify(validAnalysis) },
+                ],
+              },
+            },
+          ],
+          usageMetadata: { promptTokenCount: 9, candidatesTokenCount: 11 },
         }),
         { status: 200 },
       ),
@@ -63,15 +72,32 @@ describe("runHostedProvider", () => {
     const requestBody = JSON.parse(String(init?.body));
 
     expect(fetcher.mock.calls[0][0]).toBe(
-      "https://generativelanguage.googleapis.com/v1beta/interactions",
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent",
     );
     expect(requestBody).toMatchObject({
-      model: "gemini-2.5-flash-lite",
-      store: false,
-      response_format: { mime_type: "application/json" },
-      generation_config: { max_output_tokens: 2_048 },
+      generationConfig: {
+        maxOutputTokens: 2_048,
+        responseMimeType: "application/json",
+      },
     });
+    expect(requestBody).not.toHaveProperty("store");
+    expect(requestBody.generationConfig).toHaveProperty("responseJsonSchema");
     expect(result.usage).toEqual({ inputTokens: 9, outputTokens: 11 });
+  });
+
+  it("does not retry Gemini rate-limit responses to preserve free-tier quota", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "test-gemini-key");
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("rate limited", { status: 429 }));
+
+    await expect(
+      runHostedProvider("gemini", "redacted text", fetcher),
+    ).rejects.toMatchObject<Partial<HostedProviderError>>({
+      code: "rate_limited",
+      status: 429,
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it("retries one transient provider response, but does not switch providers", async () => {

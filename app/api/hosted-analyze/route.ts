@@ -185,10 +185,13 @@ export async function POST(request: Request) {
         error.usage.outputTokens,
       );
     }
+    const providerName = provider === "openai" ? "OpenAI" : "Gemini";
     const fallbackNotice =
       code === "missing_api_key"
-        ? `The selected ${provider === "openai" ? "OpenAI" : "Gemini"} provider is not configured. No text was sent to it; deterministic analysis was used.`
-        : `The consented request may have reached ${provider === "openai" ? "OpenAI" : "Gemini"}, but no usable result was returned. Deterministic analysis was used.`;
+        ? `The selected ${providerName} provider is not configured. No text was sent to it; deterministic analysis was used.`
+        : code === "rate_limited"
+          ? `The selected ${providerName} provider rate-limited this request. Deterministic analysis was used.`
+          : `The consented request may have reached ${providerName}, but no usable result was returned. Deterministic analysis was used.`;
     return deterministicFallback(input.sourceText, fallbackNotice);
   }
 }
