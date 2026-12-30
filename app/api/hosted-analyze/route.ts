@@ -15,6 +15,7 @@ import type { UnchangedTextSegment } from "../../../lib/pii/hosted-redaction";
 import { redactHostedText } from "../../../lib/pii/hosted-redaction";
 import { privateJson } from "../../../lib/supabase/api-response";
 import { recordHostedAIUsage, reserveHostedAIRequest } from "../../../lib/supabase/hosted-quota";
+import { isSameOriginRequest } from "../../../lib/supabase/request-security";
 
 const MAX_HOSTED_SOURCE_LENGTH = 20_000;
 const MAX_REQUEST_BYTES = MAX_HOSTED_SOURCE_LENGTH * 6 + 4_096;
@@ -50,6 +51,13 @@ function deterministicFallback(sourceText: string, notice: string) {
 }
 
 export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) {
+    return privateJson(
+      { error: "Cross-origin Hosted AI requests are not allowed." },
+      { status: 403 },
+    );
+  }
+
   let body: unknown;
   try {
     body = await readJsonBody(request, MAX_REQUEST_BYTES);

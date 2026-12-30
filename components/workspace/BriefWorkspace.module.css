@@ -3,6 +3,25 @@
   background: var(--canvas);
 }
 
+.skipLink {
+  position: absolute;
+  z-index: 40;
+  top: -100px;
+  left: 16px;
+  padding: 8px 14px;
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.skipLink:focus-visible {
+  top: 12px;
+}
+
 .topbar {
   position: sticky;
   z-index: 10;

@@ -6,7 +6,13 @@ import {
 } from "../../../lib/supabase/api-response";
 import { getAuthContext } from "../../../lib/supabase/auth-context";
 import { isSameOriginRequest } from "../../../lib/supabase/request-security";
-import { validateCreateBriefInput } from "../../../lib/briefs/validation";
+import { readJsonBody } from "../../../lib/analysis/request-body";
+import {
+  MAX_SOURCE_TEXT_LENGTH,
+  validateCreateBriefInput,
+} from "../../../lib/briefs/validation";
+
+const MAX_BRIEF_REQUEST_BYTES = MAX_SOURCE_TEXT_LENGTH * 6 + 2_048;
 
 export async function GET() {
   const auth = await getAuthContext();
@@ -40,8 +46,14 @@ export async function POST(request: Request) {
 
   let body: unknown;
   try {
-    body = await request.json();
-  } catch {
+    body = await readJsonBody(request, MAX_BRIEF_REQUEST_BYTES);
+  } catch (error) {
+    if (error instanceof RangeError && error.message === "request_too_large") {
+      return privateJson(
+        { error: "The brief payload is too large to save." },
+        { status: 413 },
+      );
+    }
     return privateJson({ error: "Request body must be valid JSON." }, { status: 400 });
   }
 

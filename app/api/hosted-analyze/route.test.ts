@@ -29,10 +29,12 @@ vi.mock("../../../lib/supabase/hosted-quota", () => ({
 
 import { POST } from "./route";
 
-function makeRequest(body: unknown) {
+function makeRequest(body: unknown, origin: string | null = "http://localhost") {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (origin !== null) headers.Origin = origin;
   return new Request("http://localhost/api/hosted-analyze", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify(body),
   });
 }
@@ -77,6 +79,37 @@ beforeEach(() => {
 });
 
 describe("POST /api/hosted-analyze", () => {
+  it("blocks cross-origin and missing-Origin requests before scanning or reserving quota", async () => {
+    const crossOrigin = await POST(
+      makeRequest(
+        {
+          sourceText: "Build a website.",
+          provider: "gemini",
+          hostedConsent: true,
+          unredactedConsent: false,
+        },
+        "https://evil.example",
+      ),
+    );
+    const missingOrigin = await POST(
+      makeRequest(
+        {
+          sourceText: "Build a website.",
+          provider: "gemini",
+          hostedConsent: true,
+          unredactedConsent: false,
+        },
+        null,
+      ),
+    );
+
+    expect(crossOrigin.status).toBe(403);
+    expect(missingOrigin.status).toBe(403);
+    expect(mocks.redact).not.toHaveBeenCalled();
+    expect(mocks.reserve).not.toHaveBeenCalled();
+    expect(mocks.runProvider).not.toHaveBeenCalled();
+  });
+
   it("does not scan, reserve quota, or call a provider without consent", async () => {
     const response = await POST(
       makeRequest({

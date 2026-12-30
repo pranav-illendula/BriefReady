@@ -91,7 +91,7 @@ Adjust this outline only when implementation evidence justifies a change; record
 | 4 | OpenAI and Gemini providers | Implementation complete; live configuration verification pending | Phase 3 |
 | 5 | Editable brief, questions, and export | Complete | Phases 1 and 3 |
 | 6 | Optional browser WebGPU local AI | Complete; hardware WebGPU download benchmark pending | Phase 3 |
-| 7 | Quality, security, accessibility, and privacy | Pending | Phases 2, 4, 5, and 6 |
+| 7 | Quality, security, accessibility, and privacy | Complete | Phases 2, 4, 5, and 6 |
 | 8 | Deployment and handover | Pending | Phase 7 |
 
 ## Phase 0 - Project Baseline and Requirements
@@ -177,7 +177,7 @@ Adjust this outline only when implementation evidence justifies a change; record
 
 **Exit checks:** Targeted tests pass; privacy, security, and accessibility checks are recorded with unresolved risks.
 
-**Status:** Pending.
+**Status:** Complete; awaiting explicit user approval before Phase 8.
 
 ## Phase 8 - Deployment and Handover
 
@@ -264,6 +264,19 @@ For each phase, add a completion summary here only after its exit checks pass. K
 - **Deviations:** Included user-requested Light Mode toggle, standalone `Sign in`, OpenAI removal, pre-hydration theme script, and `gemini-3.5-flash-lite` default model update. Added `briefready:theme` UI preference key in `localStorage` (unsaved brief content remains strictly ephemeral).
 - **Unresolved risks:** Interactive Google login completion (browser sandbox blocks external auth origin) and hardware desktop Chrome/Edge WebGPU download + 95% fixture benchmarking of `Llama-3.2-3B-Instruct-q4f16_1-MLC` (~2.3 GB VRAM) still require manual verification in your desktop browser. Note live Gemini `3.5-flash-lite` paraphrasing triggered 3 conservative literal-evidence downgrades to `Unclear`, which can be tuned via prompt/validation review in Phase 7 if desired.
 - **Next:** Stop at the phase gate. Do not begin Phase 7 until the user explicitly approves it.
+
+### Phase 7 - Quality, Security, Accessibility, and Privacy
+
+- **Files:** `next.config.ts`, `app/api/hosted-analyze/route.ts`, `app/api/hosted-analyze/route.test.ts`, `app/api/briefs/route.ts`, `app/api/briefs/route.test.ts`, `app/auth/callback/route.test.ts`, `lib/supabase/request-security.test.ts`, `lib/providers/analysis-schema.ts`, `components/workspace/BriefWorkspace.tsx`, `components/workspace/BriefWorkspace.module.css`, `components/workspace/BriefWorkspace.test.tsx`, and this phase log.
+- **Delivered:**
+  - **Security:** Added baseline HTTP security headers in `next.config.ts` (`X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`). Enforced `isSameOriginRequest(request)` on `POST /api/hosted-analyze` (prevents cross-site Hosted AI quota drain). Replaced unbounded `request.json()` with `readJsonBody()` byte-bounding on `POST /api/briefs`.
+  - **Privacy & resilience:** Cleared `PENDING_SAVE_KEY` immediately on `4xx` responses during `resumePendingSave()`. Updated guest Save dialog copy to accurately describe pre-OAuth approval and automatic post-redirect upload. Combined provider notices with validation warnings instead of overwriting. Tightened `ANALYSIS_SYSTEM_INSTRUCTIONS` so Gemini outputs exact verbatim phrases for `Confirmed` items without weakening strict validation.
+  - **Accessibility:** Added keyboard-accessible `Skip to workspace` link (`#main-content`), added `aria-labelledby="review-title"` on Panel 02, and verified focus trapping, `Escape` close/focus return, tab order, contrast, and mobile stacking.
+  - **Targeted tests:** Added `app/api/briefs/route.test.ts`, `app/auth/callback/route.test.ts`, and `lib/supabase/request-security.test.ts`, and expanded `hosted-analyze/route.test.ts` and `BriefWorkspace.test.tsx`.
+- **Verification:** `npm test` (14 files, 58 passed), `npm run lint` (0 errors), `npx tsc --noEmit` (0 errors), `npm run build` (succeeded). Privacy/secret audit confirmed server-only secrets, zero OpenAI code references, zero `localStorage` brief content (theme string only), zero request text/raw IPs in logs. Live probe confirmed all 4 security headers, `403` cross-origin & missing-Origin on `/api/hosted-analyze`, `401`/`404`/`403` on `/api/briefs`, and live `gemini-3.5-flash-lite` improved from `warnings=3` (`1 confirmed, 3 unclear`) to **`warnings=0` (`3 confirmed, 2 missing`, `0` bad offsets, `0` PII leaks)**. Browser verified at desktop (`1280×800`) and mobile (`390×844`): skip link focus, landmarks, topbar Tab order, Save dialog focus trap/Escape/wording, review edit controls, light/dark contrast, zero horizontal overflow, 0 console errors, 0 failed requests.
+- **Deviations:** Did not add a strict `Content-Security-Policy` header yet to avoid breaking Next.js pre-hydration script, Google OAuth, or WebLLM WASM workers; can be profiled against production deployment in Phase 8.
+- **Unresolved risks:** Interactive Google OAuth completion (blocked by browser sandbox external auth origin) and hardware desktop Chrome/Edge WebGPU download + 95% fixture benchmarking of `Llama-3.2-3B-Instruct-q4f16_1-MLC` (~2.3 GB VRAM) still require manual verification in your desktop browser. Note `127.0.0.1` vs `localhost` local hostname quirk remains by design (avoiding untrusted `Host` header comparisons); test locally on `http://localhost:3000`.
+- **Next:** Stop at the phase gate. Do not begin Phase 8 until the user explicitly approves it.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

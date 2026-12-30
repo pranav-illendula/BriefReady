@@ -291,6 +291,13 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
           }),
         });
         if (!response.ok) {
+          if (response.status >= 400 && response.status < 500) {
+            try {
+              window.sessionStorage.removeItem(PENDING_SAVE_KEY);
+            } catch {
+              // Ignore storage cleanup error; surface API error below.
+            }
+          }
           setNotice(await readApiError(response, "The brief could not be saved."));
           return;
         }
@@ -617,13 +624,17 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
         setAnalysisDisclosure("Deterministic analysis · no hosted AI provider was used.");
       }
       setReviewMode("analysis");
+      const noticeParts: string[] = [];
       if (typeof responseRecord.notice === "string") {
-        setNotice(responseRecord.notice);
+        noticeParts.push(responseRecord.notice);
       }
       if (checked.warnings.length) {
-        setNotice(
+        noticeParts.push(
           "Some findings could not be verified and were downgraded to Unclear.",
         );
+      }
+      if (noticeParts.length) {
+        setNotice(noticeParts.join(" "));
       }
     } catch {
       if (runId === analysisRunId.current) {
@@ -824,6 +835,9 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
 
   return (
     <div className={styles.appShell}>
+      <a className={styles.skipLink} href="#main-content">
+        Skip to workspace
+      </a>
       <header className={styles.topbar}>
         <Link className={styles.brand} href="/" aria-label="BriefReady home">
           <BrandMark />
@@ -884,7 +898,7 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
         </div>
       </header>
 
-      <main className={styles.main}>
+      <main id="main-content" className={styles.main} tabIndex={-1}>
         <section className={styles.intro}>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowMark} aria-hidden="true" />
@@ -1194,7 +1208,10 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
             )}
           </article>
 
-          <article className={`${styles.panel} ${styles.resultsPanel}`}>
+          <article
+            className={`${styles.panel} ${styles.resultsPanel}`}
+            aria-labelledby="review-title"
+          >
             <div className={styles.panelHeader}>
               <div className={styles.panelHeading}>
                 <span className={styles.stepNumber}>02</span>
@@ -1302,10 +1319,11 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
             ) : (
               <>
                 <p id="save-dialog-description">
-                  Your request is temporary and is not uploaded until you
-                  approve the save after signing in. To complete Google sign-in,
-                  the request will be held in this browser session for up to 10
-                  minutes, then cleared after save, cancellation, or expiry.
+                  Your request is temporary. After you finish Google sign-in,
+                  this approved request will be uploaded to your account. To
+                  survive the sign-in redirect, it will be held in this browser
+                  session for up to 10 minutes, then cleared after upload,
+                  cancellation, or expiry.
                 </p>
                 {supabaseConfig.status !== "ready" && (
                   <p className={styles.dialogWarning}>

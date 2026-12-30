@@ -61,8 +61,13 @@ describe("BriefWorkspace", () => {
       "held in this browser session for up to 10 minutes",
     );
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "not uploaded until you approve the save",
+      "After you finish Google sign-in, this approved request will be uploaded",
     );
+    expect(screen.getByRole("link", { name: "Skip to workspace" })).toHaveAttribute(
+      "href",
+      "#main-content",
+    );
+    expect(screen.getByRole("article", { name: "Brief review" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close save dialog" })).toHaveFocus();
 
     fireEvent.keyDown(document, { key: "Escape" });
