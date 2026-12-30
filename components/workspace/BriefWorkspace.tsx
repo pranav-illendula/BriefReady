@@ -4,6 +4,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import styles from "./BriefWorkspace.module.css";
 import requestFixtures from "../../fixtures/requests.json";
+import { createPendingSave, parsePendingSave, PENDING_SAVE_KEY } from "../../lib/briefs/pending-save";
+import type { SupabaseConfig } from "../../lib/supabase/config";
+import { getSupabaseConfig } from "../../lib/supabase/config";
+import { createSupabaseBrowserClient } from "../../lib/supabase/client";
 
 const exampleRequest = requestFixtures.find(
   (fixture) => fixture.id === "incomplete-project-request",
@@ -11,9 +15,52 @@ const exampleRequest = requestFixtures.find(
 
 type ReviewMode = "empty" | "sample";
 
-type BriefWorkspaceProps = {
-  currentUser?: { displayName: string } | null;
+type WorkspaceUser = {
+  id: string;
+  displayName: string;
 };
+
+type SavedBriefSummary = {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+};
+
+type BriefWorkspaceProps = {
+  initialUser?: WorkspaceUser | null;
+};
+
+function getWorkspaceUser(user: {
+  id: string;
+  email?: string;
+  user_metadata?: Record<string, unknown>;
+} | null): WorkspaceUser | null {
+  if (!user) return null;
+  const metadataName = user.user_metadata?.full_name ?? user.user_metadata?.name;
+  const displayName =
+    typeof metadataName === "string" && metadataName.trim()
+      ? metadataName.trim()
+      : user.email?.split("@")[0] || "Signed in";
+  return { id: user.id, displayName };
+}
+
+async function readApiError(response: Response, fallback: string): Promise<string> {
+  try {
+    const body: unknown = await response.json();
+    if (
+      typeof body === "object" &&
+      body !== null &&
+      "error" in body &&
+      typeof body.error === "string"
+    ) {
+      return body.error;
+    }
+  } catch {
+    return fallback;
+  }
+  return fallback;
+}
 
 function BrandMark() {
   return (
@@ -38,13 +85,226 @@ function StatusPill({
   );
 }
 
-export function BriefWorkspace({ currentUser = null }: BriefWorkspaceProps) {
+export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
   const [request, setRequest] = useState("");
   const [reviewMode, setReviewMode] = useState<ReviewMode>("empty");
   const [notice, setNotice] = useState("");
-  const [saveNotice, setSaveNotice] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [currentUser, setCurrentUser] = useState<WorkspaceUser | null>(initialUser);
+  const supabaseConfig: SupabaseConfig = getSupabaseConfig();
+  const [authLoading, setAuthLoading] = useState(
+    () => getSupabaseConfig().status === "ready",
+  );
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [savedBriefs, setSavedBriefs] = useState<SavedBriefSummary[]>([]);
+  const [savedBriefsOpen, setSavedBriefsOpen] = useState(false);
+  const [savedBriefsLoading, setSavedBriefsLoading] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const pendingSaveProcessed = useRef(false);
+  const saveDialogRef = useRef<HTMLElement | null>(null);
   const timeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!saveDialogOpen || !saveDialogRef.current) return;
+    const dialog = saveDialogRef.current;
+    const previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusableElements = () =>
+      Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+    focusableElements()[0]?.focus();
+
+    function trapFocus(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setSaveDialogOpen(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = focusableElements();
+      if (!focusable.length) {
+        event.preventDefault();
+        return;
+      }
+      if (event.shiftKey && document.activeElement === focusable[0]) {
+        event.preventDefault();
+        focusable[focusable.length - 1]?.focus();
+      } else if (!event.shiftKey && document.activeElement === focusable[focusable.length - 1]) {
+        event.preventDefault();
+        focusable[0]?.focus();
+      }
+    }
+
+    document.addEventListener("keydown", trapFocus);
+    return () => {
+      document.removeEventListener("keydown", trapFocus);
+      previousFocus?.focus();
+    };
+  }, [saveDialogOpen]);
+
+  useEffect(() => {
+    const config = getSupabaseConfig();
+    const authError = new URLSearchParams(window.location.search).get("auth_error");
+    if (authError) {
+      let storageFailure = false;
+      try {
+        window.sessionStorage.removeItem(PENDING_SAVE_KEY);
+      } catch {
+        storageFailure = true;
+      }
+      const messages: Record<string, string> = {
+        google_sign_in_cancelled: "Google sign-in was cancelled. Your request was not saved.",
+        missing_auth_code: "Google sign-in did not complete. Your request was not saved.",
+        supabase_not_configured: "Sign-in is unavailable because Supabase is not configured.",
+        session_exchange_failed: "Sign-in could not be verified. Your request was not saved.",
+      };
+      const message = storageFailure
+        ? "The pending save could not be cleared from this browser session."
+        : messages[authError] ?? "Sign-in did not complete. Your request was not saved.";
+      window.setTimeout(() => setNotice(message), 0);
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+
+    if (config.status !== "ready") {
+      return;
+    }
+
+    const supabase = createSupabaseBrowserClient(config);
+    async function resumePendingSave() {
+      if (pendingSaveProcessed.current) return;
+      let raw: string | null;
+      try {
+        raw = window.sessionStorage.getItem(PENDING_SAVE_KEY);
+      } catch {
+        setNotice("This browser could not access the pending save. Please save again.");
+        pendingSaveProcessed.current = true;
+        return;
+      }
+      if (!raw) {
+        pendingSaveProcessed.current = true;
+        return;
+      }
+
+      const pending = parsePendingSave(raw);
+      if (pending.status !== "valid") {
+        try {
+          window.sessionStorage.removeItem(PENDING_SAVE_KEY);
+        } catch {
+          setNotice("The expired pending save could not be cleared from this browser session.");
+          pendingSaveProcessed.current = true;
+          return;
+        }
+        setNotice(
+          pending.status === "expired"
+            ? "The pending save expired after 10 minutes. Your request was not saved."
+            : "The pending save was invalid and has been discarded.",
+        );
+        pendingSaveProcessed.current = true;
+        return;
+      }
+
+      pendingSaveProcessed.current = true;
+      setIsSaving(true);
+      try {
+        const response = await fetch("/api/briefs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: pending.value.id,
+            sourceText: pending.value.sourceText,
+            title: pending.value.title,
+          }),
+        });
+        if (!response.ok) {
+          setNotice(await readApiError(response, "The brief could not be saved."));
+          return;
+        }
+        let pendingCopyRemains = false;
+        try {
+          window.sessionStorage.removeItem(PENDING_SAVE_KEY);
+        } catch {
+          pendingCopyRemains = true;
+        }
+        setRequest(pending.value.sourceText);
+        setReviewMode("empty");
+        setNotice(
+          pendingCopyRemains
+            ? "Your brief was saved, but the temporary browser copy could not be cleared."
+            : "Your brief was saved to your account.",
+        );
+        setSavedBriefsOpen(true);
+      } catch {
+        setNotice("The brief could not be saved because the server could not be reached.");
+      } finally {
+        setIsSaving(false);
+      }
+    }
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      const user = getWorkspaceUser(session?.user ?? null);
+      setCurrentUser(user);
+      setAuthLoading(false);
+      if (user) void resumePendingSave();
+    });
+
+    void supabase.auth.getUser().then(({ data, error }) => {
+      const user = getWorkspaceUser(data.user);
+      setCurrentUser(user);
+      setAuthLoading(false);
+      if (user) void resumePendingSave();
+      if (error && error.name !== "AuthSessionMissingError") {
+        setNotice("Your sign-in could not be verified. Refresh and try again.");
+      }
+    }).catch(() => {
+      setAuthLoading(false);
+      setNotice("Your sign-in could not be verified. Refresh and try again.");
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!savedBriefsOpen || !currentUser) return;
+    let cancelled = false;
+    void Promise.resolve()
+      .then(() => {
+        if (cancelled) return undefined;
+        setSavedBriefsLoading(true);
+        return fetch("/api/briefs");
+      })
+      .then(async (response) => {
+        if (!response) return undefined;
+        if (!response.ok) {
+          throw new Error(
+            await readApiError(response, "Could not load saved briefs."),
+          );
+        }
+        return (await response.json()) as { briefs: SavedBriefSummary[] };
+      })
+      .then((result) => {
+        if (!cancelled && result) setSavedBriefs(result.briefs);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setNotice(
+            error instanceof Error
+              ? error.message
+              : "Could not load saved briefs. Please try again.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setSavedBriefsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [savedBriefsOpen, currentUser]);
 
   useEffect(
     () => () => {
@@ -68,7 +328,6 @@ export function BriefWorkspace({ currentUser = null }: BriefWorkspaceProps) {
   }
 
   function handleAnalyze() {
-    setSaveNotice(false);
     if (!request.trim()) {
       setNotice("Paste a project request before starting a review.");
       return;
@@ -82,6 +341,169 @@ export function BriefWorkspace({ currentUser = null }: BriefWorkspaceProps) {
         "The analysis service is not connected yet. No text was processed or saved.",
       );
     }, 450);
+  }
+
+  function handleSave() {
+    if (!request.trim()) {
+      setNotice("Paste a project request before saving a brief.");
+      setSaveDialogOpen(false);
+      return;
+    }
+    setNotice("");
+    setSaveDialogOpen(true);
+  }
+
+  async function saveBrief() {
+    if (!currentUser) return;
+    setIsSaving(true);
+    try {
+      const id = crypto.randomUUID();
+      const response = await fetch("/api/briefs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id,
+          sourceText: request,
+          title: request.split(/\r?\n/, 1)[0]?.trim().slice(0, 120) || "Untitled brief",
+        }),
+      });
+      if (!response.ok) {
+        setNotice(await readApiError(response, "The brief could not be saved."));
+        return;
+      }
+      setSaveDialogOpen(false);
+      setNotice("Your brief was saved to your account.");
+      setSavedBriefsOpen(true);
+    } catch {
+      setNotice("The brief could not be saved because the server could not be reached.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function continueWithGoogle() {
+    if (supabaseConfig.status !== "ready") {
+      setNotice("Google sign-in is unavailable until Supabase is configured.");
+      return;
+    }
+    if (!request.trim()) {
+      setNotice("Paste a project request before saving a brief.");
+      setSaveDialogOpen(false);
+      return;
+    }
+
+    try {
+      const pending = createPendingSave({
+        id: crypto.randomUUID(),
+        sourceText: request,
+        title:
+          request.split(/\r?\n/, 1)[0]?.trim().slice(0, 120) || "Untitled brief",
+      });
+      window.sessionStorage.setItem(PENDING_SAVE_KEY, JSON.stringify(pending));
+    } catch {
+      setNotice("This browser could not temporarily hold the request for sign-in. Nothing was uploaded.");
+      return;
+    }
+
+    let signInFailed = false;
+    try {
+      const supabase = createSupabaseBrowserClient(supabaseConfig);
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback?next=%2F`,
+        },
+      });
+      signInFailed = Boolean(error);
+    } catch {
+      signInFailed = true;
+    }
+    if (signInFailed) {
+      try {
+        window.sessionStorage.removeItem(PENDING_SAVE_KEY);
+      } catch {
+        setNotice("Sign-in failed and the temporary browser copy could not be cleared.");
+        return;
+      }
+      setNotice("Google sign-in could not be started. Your request was not uploaded.");
+    }
+  }
+
+  async function loadSavedBrief(id: string) {
+    try {
+      const response = await fetch(`/api/briefs/${id}`);
+      if (!response.ok) {
+        setNotice(await readApiError(response, "The saved brief could not be loaded."));
+        return;
+      }
+      const result = (await response.json()) as {
+        brief: { source_text: string };
+      };
+      setRequest(result.brief.source_text);
+      setReviewMode("empty");
+      setSavedBriefsOpen(false);
+      setNotice("Saved request loaded. Review it before sharing.");
+    } catch {
+      setNotice("The saved brief could not be loaded because the server could not be reached.");
+    }
+  }
+
+  async function deleteSavedBrief(id: string) {
+    if (!window.confirm("Delete this saved brief? This cannot be undone.")) return;
+    try {
+      const response = await fetch(`/api/briefs/${id}`, { method: "DELETE" });
+      if (!response.ok) {
+        setNotice(await readApiError(response, "The saved brief could not be deleted."));
+        return;
+      }
+      setSavedBriefs((briefs) => briefs.filter((brief) => brief.id !== id));
+      setNotice("Saved brief deleted.");
+    } catch {
+      setNotice("The saved brief could not be deleted because the server could not be reached.");
+    }
+  }
+
+  async function deleteAccount() {
+    if (
+      !window.confirm(
+        "Delete your account and all saved briefs? This cannot be undone.",
+      )
+    ) {
+      return;
+    }
+    setIsDeletingAccount(true);
+    try {
+      const response = await fetch("/api/account", { method: "DELETE" });
+      if (!response.ok) {
+        setNotice(await readApiError(response, "Your account could not be deleted."));
+        return;
+      }
+      setCurrentUser(null);
+      setSavedBriefs([]);
+      setSavedBriefsOpen(false);
+      setNotice("Your account and saved briefs were deleted.");
+    } catch {
+      setNotice("Your account could not be deleted because the server could not be reached.");
+    } finally {
+      setIsDeletingAccount(false);
+    }
+  }
+
+  async function signOut() {
+    if (supabaseConfig.status !== "ready") return;
+    try {
+      const { error } = await createSupabaseBrowserClient(supabaseConfig).auth.signOut();
+      if (error) {
+        setNotice("You could not be signed out. Please try again.");
+        return;
+      }
+      setCurrentUser(null);
+      setSavedBriefs([]);
+      setSavedBriefsOpen(false);
+      setNotice("You are signed out.");
+    } catch {
+      setNotice("You could not be signed out. Please try again.");
+    }
   }
 
   return (
@@ -102,15 +524,26 @@ export function BriefWorkspace({ currentUser = null }: BriefWorkspaceProps) {
             ) : (
           <span className={styles.guestDot} aria-hidden="true" />
             )}
-            {currentUser?.displayName ?? "Guest session"}
+            {authLoading ? "Checking sign-in…" : currentUser?.displayName ?? "Guest session"}
           </span>
+          {currentUser && (
+            <>
+              <button
+                className={styles.textAction}
+                type="button"
+                onClick={() => setSavedBriefsOpen((open) => !open)}
+              >
+                Saved briefs
+              </button>
+              <button className={styles.textAction} type="button" onClick={() => void signOut()}>
+                Sign out
+              </button>
+            </>
+          )}
           <button
             className={styles.saveButton}
             type="button"
-            onClick={() => {
-              setSaveNotice(true);
-              setNotice("");
-            }}
+            onClick={() => void handleSave()}
           >
             Save brief
           </button>
@@ -142,22 +575,72 @@ export function BriefWorkspace({ currentUser = null }: BriefWorkspaceProps) {
           </div>
         </section>
 
-        {saveNotice && (
+        {notice && (
           <div className={styles.notice} role="status">
-            <span>
-              {currentUser
-                ? "Brief saving is not connected yet. This draft is temporary and will be lost when you close the site."
-                : "Saving and Google sign-in are not connected yet. This draft is temporary and will be lost when you close the site."}
-            </span>
+            <span>{notice}</span>
             <button
               className={styles.noticeClose}
               type="button"
-              aria-label="Dismiss save notice"
-              onClick={() => setSaveNotice(false)}
+              aria-label="Dismiss notice"
+              onClick={() => setNotice("")}
             >
               ×
             </button>
           </div>
+        )}
+
+        {savedBriefsOpen && currentUser && (
+          <section className={styles.savedPanel} aria-labelledby="saved-briefs-title">
+            <div className={styles.savedPanelHeader}>
+              <div>
+                <h2 id="saved-briefs-title">Your saved briefs</h2>
+                <p>Only you can access your 50 most recently updated saved requests.</p>
+              </div>
+              <button
+                className={styles.noticeClose}
+                type="button"
+                aria-label="Close saved briefs"
+                onClick={() => setSavedBriefsOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+            {savedBriefsLoading ? (
+              <p className={styles.savedEmpty}>Loading saved briefs…</p>
+            ) : savedBriefs.length ? (
+              <ul className={styles.savedList}>
+                {savedBriefs.map((brief) => (
+                  <li className={styles.savedItem} key={brief.id}>
+                    <button
+                      className={styles.savedBriefTitle}
+                      type="button"
+                      onClick={() => void loadSavedBrief(brief.id)}
+                    >
+                      {brief.title}
+                    </button>
+                    <span>{new Date(brief.updated_at).toLocaleDateString()}</span>
+                    <button
+                      className={styles.clearButton}
+                      type="button"
+                      onClick={() => void deleteSavedBrief(brief.id)}
+                    >
+                      Delete
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={styles.savedEmpty}>No saved briefs yet.</p>
+            )}
+            <button
+              className={styles.deleteAccountButton}
+              type="button"
+              onClick={() => void deleteAccount()}
+              disabled={isDeletingAccount}
+            >
+              {isDeletingAccount ? "Deleting account…" : "Delete account and saved briefs"}
+            </button>
+          </section>
         )}
 
         <section className={styles.workspace} aria-label="Brief review workspace">
@@ -199,7 +682,6 @@ export function BriefWorkspace({ currentUser = null }: BriefWorkspaceProps) {
                 type="button"
                 onClick={() => {
                   handleRequestChange("");
-                  setSaveNotice(false);
                 }}
                 disabled={!request}
               >
@@ -286,6 +768,89 @@ export function BriefWorkspace({ currentUser = null }: BriefWorkspaceProps) {
           </span>
         </footer>
       </main>
+
+      {saveDialogOpen && (
+        <div className={styles.modalBackdrop}>
+          <section
+            className={styles.saveDialog}
+            ref={saveDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="save-dialog-title"
+            aria-describedby="save-dialog-description"
+          >
+            <button
+              className={styles.noticeClose}
+              type="button"
+              aria-label="Close save dialog"
+              onClick={() => setSaveDialogOpen(false)}
+            >
+              ×
+            </button>
+            <h2 id="save-dialog-title">
+              {currentUser ? "Save this brief?" : "Sign in to save your brief"}
+            </h2>
+            {currentUser ? (
+              <>
+                <p id="save-dialog-description">
+                  This request will be uploaded to your BriefReady account and
+                  only you can access it.
+                </p>
+                <div className={styles.dialogActions}>
+                  <button
+                    className={styles.clearButton}
+                    type="button"
+                    onClick={() => setSaveDialogOpen(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    className={styles.saveButton}
+                    type="button"
+                    onClick={() => void saveBrief()}
+                    disabled={isSaving}
+                  >
+                    {isSaving ? "Saving…" : "Save to account"}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p id="save-dialog-description">
+                  Your request is temporary and is not uploaded until you
+                  approve the save after signing in. To complete Google sign-in,
+                  the request will be held in this browser session for up to 10
+                  minutes, then cleared after save, cancellation, or expiry.
+                </p>
+                {supabaseConfig.status !== "ready" && (
+                  <p className={styles.dialogWarning}>
+                    {supabaseConfig.status === "invalid"
+                      ? supabaseConfig.message
+                      : "Google sign-in is unavailable until Supabase is configured."}
+                  </p>
+                )}
+                <div className={styles.dialogActions}>
+                  <button
+                    className={styles.clearButton}
+                    type="button"
+                    onClick={() => setSaveDialogOpen(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    className={styles.saveButton}
+                    type="button"
+                    onClick={() => void continueWithGoogle()}
+                    disabled={supabaseConfig.status !== "ready"}
+                  >
+                    Continue with Google
+                  </button>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
+      )}
     </div>
   );
 }

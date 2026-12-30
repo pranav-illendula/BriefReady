@@ -25,6 +25,7 @@ BriefReady turns a project request into a reviewable, editable brief with source
 - Desktop review uses a source/results split; mobile stacks the workflow.
 - Anonymous users can analyze. Google sign-in is required only when they choose to save.
 - Unsaved brief contents are ephemeral. Tell users they cannot recover them after closing the website or restarting the system.
+- Only after the user confirms Save to start Google sign-in, the brief may be held in `sessionStorage` for at most 10 minutes to survive the OAuth redirect. Clear it immediately after upload, cancellation, or expiry; do not use durable browser storage for unsaved briefs.
 - Saving prompts for Google sign-in and uploads the brief to Supabase; explain this upload even when analysis used Local AI.
 - Hosted AI requires explicit consent before request text is sent to OpenAI or Gemini. If that consent is declined, use deterministic-only analysis.
 - PII detection/redaction runs only for Hosted AI, never Local AI. Hosted mode uses best-effort automated detection (patterns plus named-entity recognition), with no per-request redaction preview. Do not claim guaranteed anonymization.
@@ -52,7 +53,8 @@ Planned stack: Next.js, TypeScript, Supabase PostgreSQL/Auth, Vercel, OpenAI and
 Expected environment variable names (never commit actual secrets):
 
 - `NEXT_PUBLIC_SUPABASE_URL`
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY` (server-only; needed only for account deletion)
 - `OPENAI_API_KEY`
 - `GEMINI_API_KEY`
 
@@ -81,8 +83,8 @@ Adjust this outline only when implementation evidence justifies a change; record
 | Phase | Name | Status | Prerequisite |
 |---|---|---|---|
 | 0 | Project baseline and requirements | Complete | None |
-| 1 | Application scaffold and design system | Complete; awaiting user approval | Phase 0 approval received |
-| 2 | Supabase authentication and persistence | Pending | Phase 0 approval |
+| 1 | Application scaffold and design system | Complete | Phase 0 approval received |
+| 2 | Supabase authentication and persistence | Complete; live project setup pending | Phase 1 approval received |
 | 3 | Request analysis and structured extraction | Pending | Phase 0 approval |
 | 4 | OpenAI and Gemini providers | Pending | Phase 3 |
 | 5 | Editable brief, questions, and export | Pending | Phases 1 and 3 |
@@ -113,17 +115,17 @@ Adjust this outline only when implementation evidence justifies a change; record
 - The sample is explicitly labeled illustrative and never presented as generated analysis.
 - Keyboard focus and responsive layouts are checked; lint, tests, and production build pass.
 
-**Status:** Complete; waiting for the user's explicit approval before Phase 2.
+**Status:** Complete; explicit user approval for Phase 2 received.
 
 ## Phase 2 - Supabase Authentication and Persistence
 
-**Scope:** Add Google OAuth, user-owned Supabase PostgreSQL persistence, and save/load/delete flows.
+**Scope:** Add Google OAuth, user-owned Supabase PostgreSQL persistence, and save/load/delete flows, including account deletion.
 
 **Entry:** Phase 1 completion reported; user approval required.
 
-**Exit checks:** RLS isolates users' records; anonymous analysis remains available; an explicit Save action prompts sign-in and stores the chosen brief.
+**Exit checks:** RLS isolates users' records; anonymous workspace use remains available; an explicit Save action explains the upload, prompts Google sign-in for guests, and stores the chosen brief. Authenticated users can list, load, delete briefs, sign out, and request account deletion. The OAuth pending-save handoff is limited to 10 minutes in `sessionStorage`.
 
-**Status:** Pending.
+**Status:** Implementation complete; live Supabase/OAuth verification awaits project configuration. Phase 3 has not started and requires explicit user approval.
 
 ## Phase 3 - Request Analysis and Structured Extraction
 
@@ -207,7 +209,16 @@ For each phase, add a completion summary here only after its exit checks pass. K
 - **Verification:** `npm test` (5 passed), `npm run lint`, and `npm run build` passed. Browser checked at desktop and mobile widths; workspace panels were side-by-side on desktop and stacked on mobile; keyboard focus moved through controls.
 - **Deviations:** Analysis action is an explicit non-functional scaffold notice until the extraction phase. Sample review is clearly labeled illustrative.
 - **Unresolved risks:** Actual analysis, authentication, persistence, and AI provider behavior remain unimplemented.
-- **Next:** Stop and wait for explicit user approval before Phase 2.
+- **Next:** User approved Phase 2; work is now limited to Supabase authentication and persistence.
+
+### Phase 2 - Supabase Authentication and Persistence
+
+- **Files:** Supabase SSR/browser/admin helpers, auth context and request guards, database types and migration, brief/account API routes, OAuth callback and Next.js proxy, save/saved-brief UI, pending-save validation, `.env.example`, README, and focused tests.
+- **Delivered:** Google OAuth callback exchange; verified session claims for protected API operations; RLS-backed, user-owned brief create/list/read/delete; explicit save confirmation; guest OAuth save handoff limited to 10 minutes in `sessionStorage`; idempotent handoff saves; sign-out; and account deletion with cascading database relationships. Mutations enforce same-origin requests, private API responses are non-cacheable, and application logs exclude request text.
+- **Verification:** `npm test` (8 passed), `npm run lint`, `npx tsc --noEmit`, and `npm run build` passed. Local browser verification confirmed the save dialog clearly discloses the pending upload and unavailable Supabase state; mobile layout was checked without horizontal overflow.
+- **Deviations:** Account deletion requires the optional server-only `SUPABASE_SERVICE_ROLE_KEY`; configuration steps are documented in the README.
+- **Unresolved risks:** No Supabase project URL/keys or CLI are available in this workspace. The SQL migration has not been applied to a live database, and real Google OAuth, RLS isolation, database operations, and account deletion remain unverified until project configuration is supplied.
+- **Next:** Stop at the phase gate. Do not begin Phase 3 until the user explicitly approves it.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

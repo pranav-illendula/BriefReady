@@ -116,6 +116,18 @@
   background: var(--surface-2);
 }
 
+.saveButton:disabled,
+.deleteAccountButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.topbarActions .textAction {
+  margin-top: 0;
+  padding: 7px 5px;
+  font-size: 11px;
+}
+
 .main {
   width: min(100% - 80px, 1440px);
   margin: 0 auto;
@@ -211,6 +223,137 @@
   padding: 0 4px;
   color: var(--ink-subtle);
   font-size: 20px;
+}
+
+.savedPanel {
+  margin: 0 0 14px;
+  padding: 16px;
+  border: 1px solid var(--hairline);
+  border-radius: 9px;
+  background: var(--surface-1);
+}
+
+.savedPanelHeader {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.savedPanelHeader h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.savedPanelHeader p,
+.savedEmpty {
+  margin: 6px 0 0;
+  color: var(--ink-subtle);
+  font-size: 11px;
+}
+
+.savedList {
+  display: grid;
+  gap: 5px;
+  margin: 14px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.savedItem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--hairline);
+  color: var(--ink-tertiary);
+  font-size: 10px;
+}
+
+.savedBriefTitle {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.savedBriefTitle:hover {
+  color: var(--ink);
+}
+
+.deleteAccountButton {
+  margin-top: 12px;
+  padding: 7px 0;
+  border: 0;
+  background: transparent;
+  color: #d48c8c;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.modalBackdrop {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(0 0 0 / 68%);
+}
+
+.saveDialog {
+  position: relative;
+  width: min(100%, 440px);
+  padding: 25px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 12px;
+  background: var(--surface-1);
+  box-shadow: 0 24px 80px rgb(0 0 0 / 35%);
+}
+
+.saveDialog > .noticeClose {
+  position: absolute;
+  top: 13px;
+  right: 15px;
+}
+
+.saveDialog h2 {
+  margin: 0;
+  padding-right: 25px;
+  font-size: 17px;
+  font-weight: 550;
+  letter-spacing: -0.3px;
+}
+
+.saveDialog p {
+  margin: 12px 0 0;
+  color: var(--ink-subtle);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.saveDialog .dialogWarning {
+  color: #d6a26d;
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: end;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.dialogActions .clearButton {
+  padding: 0 10px;
 }
 
 .workspace {
@@ -752,6 +895,23 @@
 
   .topbarActions {
     gap: 0;
+  }
+
+  .topbarActions .textAction {
+    padding: 7px 4px;
+    font-size: 10px;
+  }
+
+  .savedItem {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .savedItem > span {
+    display: none;
+  }
+
+  .saveDialog {
+    padding: 21px 18px;
   }
 
   .main {

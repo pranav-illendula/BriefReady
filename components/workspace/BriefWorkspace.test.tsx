@@ -38,18 +38,32 @@ describe("BriefWorkspace", () => {
     );
   });
 
-  it("warns guest users that an unsaved draft is temporary", () => {
+  it("explains the temporary OAuth save handoff before guest sign-in", () => {
     render(<BriefWorkspace />);
 
+    fireEvent.change(screen.getByLabelText("Paste a project request"), {
+      target: { value: "Build a website." },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Save brief" }));
 
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "This draft is temporary and will be lost when you close the site.",
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "held in this browser session for up to 10 minutes",
     );
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "not uploaded until you approve the save",
+    );
+    expect(screen.getByRole("button", { name: "Close save dialog" })).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("renders the authenticated workspace identity state", () => {
-    render(<BriefWorkspace currentUser={{ displayName: "Pranav Illendula" }} />);
+    render(
+      <BriefWorkspace
+        initialUser={{ id: "user-1", displayName: "Pranav Illendula" }}
+      />,
+    );
 
     expect(screen.getByText("Pranav Illendula")).toBeInTheDocument();
     expect(screen.queryByText("Guest session")).not.toBeInTheDocument();
