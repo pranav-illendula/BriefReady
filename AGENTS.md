@@ -1,0 +1,118 @@
+# BriefReady Agent Instructions
+
+## Before Starting Work
+
+1. Read this file from top to bottom.
+2. Read the section for the active phase and the completion notes for every earlier phase.
+3. Work only on the active phase; do not begin later phases without the user's explicit approval.
+4. Read `DESIGN.md` before implementing or changing UI. Treat it as the visual source of truth, adapting its design tokens to BriefReady's product workspace rather than copying Linear's marketing-page layout.
+
+## Mandatory Phase Gate
+
+After finishing a phase:
+
+1. Run the phase's verification checks and confirm its exit criteria.
+2. Update the phase status and append a concise completion note below, including files changed, behavior delivered, checks run, deviations, and unresolved risks.
+3. Report the verified result and unresolved risks to the user.
+4. Stop and wait for the user's explicit approval before starting another phase. Never continue across a phase boundary automatically.
+
+If a requirement blocks safe progress within a phase, ask the user instead of silently deciding.
+
+## Product Scope and Confirmed Decisions
+
+BriefReady turns a project request into a reviewable, editable brief with source-backed findings, Confirmed/Unclear/Missing classifications, missing fields, prioritized questions, and copy/export. It is not a contract generator, CRM, approval system, or messaging service.
+
+- Desktop review uses a source/results split; mobile stacks the workflow.
+- Anonymous users can analyze. Google sign-in is required only when they choose to save.
+- Unsaved brief contents are ephemeral. Tell users they cannot recover them after closing the website or restarting the system.
+- Saving prompts for Google sign-in and uploads the brief to Supabase; explain this upload even when analysis used Local AI.
+- Hosted AI requires explicit consent before request text is sent to OpenAI or Gemini. If that consent is declined, use deterministic-only analysis.
+- PII detection/redaction runs only for Hosted AI, never Local AI. Hosted mode uses best-effort automated detection (patterns plus named-entity recognition), with no per-request redaction preview. Do not claim guaranteed anonymization.
+- If the hosted-mode PII scanner fails or is unavailable, ask for additional explicit consent before passing unredacted text to the hosted provider. If declined, do not proceed with hosted inference; offer Local AI or deterministic analysis.
+- Keep provider keys server-side. Exclude request text from logs and analytics.
+- Local AI is optional, runs in-browser with WebGPU after a user opts in to downloading model weights, and targets desktop Chrome/Edge on Windows.
+- A 3B 4-bit model is the initial practical baseline, not a guaranteed final model choice. It must achieve at least 95% citation validity and tri-state coverage on representative fixtures, with zero unsupported Confirmed items; otherwise reject its output or fall back.
+
+## Design Direction
+
+Use the attached `DESIGN.md` as the visual foundation:
+
+- Near-black canvas `#010102`; layered charcoal surfaces such as `#0f1011` and `#141516`; fine borders such as `#23252a`.
+- Light primary text `#f7f8f8` with muted secondary text.
+- Use Linear lavender `#5e6ad2` sparingly for primary actions, focus, and links; do not add decorative gradients or competing bright accents.
+- Use a system sans stack or a suitable available substitute; the custom Linear typeface is not assumed to be available.
+- Prefer restrained borders and surface hierarchy over heavy shadows; use compact controls and moderate corner radii.
+- Apply the visual language to BriefReady's source/review workspace, not to a Linear marketing-page clone.
+- Preserve accessible contrast, visible keyboard focus, and usable touch targets even if that requires adapting a token.
+
+## Technology and Environment Contract
+
+Planned stack: Next.js, TypeScript, Supabase PostgreSQL/Auth, Vercel, OpenAI and Gemini server-side integrations, browser WebGPU local inference, deterministic analysis fallback.
+
+Expected environment variable names (never commit actual secrets):
+
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- `OPENAI_API_KEY`
+- `GEMINI_API_KEY`
+
+Google OAuth provider credentials and redirect URLs are configured in Supabase and the deployment dashboard. Local WebGPU inference must not require hosted AI keys.
+
+Use the package scripts established during the application scaffold. At minimum, document and run the relevant lint, test, and production-build commands as they become available. Do not claim a check passed unless it was run.
+
+## Intended Project Outline
+
+```text
+app/                       Next.js routes and API handlers
+components/workspace/      Source, findings, questions, and export UI
+lib/analysis/              Shared contracts and deterministic analysis
+lib/providers/             OpenAI, Gemini, and browser-local adapters
+lib/pii/                   Hosted-mode PII detection and redaction
+lib/validation/            Schema and source-citation verification
+lib/supabase/              Auth, persistence, and database access
+fixtures/                  Representative analysis requests and expected traits
+tests/                     Unit, component, integration, and end-to-end tests
+```
+
+Adjust this outline only when implementation evidence justifies a change; record deviations in the phase log.
+
+## Phase Index
+
+| Phase | Name | Status | Prerequisite |
+|---|---|---|---|
+| 0 | Project baseline and requirements | Complete; awaiting user approval | None |
+| 1 | Application scaffold and design system | Pending | Phase 0 approval |
+| 2 | Supabase authentication and persistence | Pending | Phase 0 approval |
+| 3 | Request analysis and structured extraction | Pending | Phase 0 approval |
+| 4 | OpenAI and Gemini providers | Pending | Phase 3 |
+| 5 | Editable brief, questions, and export | Pending | Phases 1 and 3 |
+| 6 | Optional browser WebGPU local AI | Pending | Phase 3 |
+| 7 | Quality, security, accessibility, and privacy | Pending | Phases 2, 4, 5, and 6 |
+| 8 | Deployment and handover | Pending | Phase 7 |
+
+## Phase 0 - Project Baseline and Requirements
+
+**Scope:** Record confirmed product/privacy decisions, establish the repository agent workflow, define the intended architecture/environment, and add representative request fixtures.
+
+**Exit checks:**
+
+- This `AGENTS.md` contains the project outline, design guidance, phase protocol, environment contract, and phase log.
+- `fixtures/requests.json` covers complete, incomplete, ambiguous, and prompt-injection-containing requests.
+- Fixture JSON parses successfully.
+
+**Status:** Complete; waiting for the user's explicit approval before Phase 1.
+
+## Later Phase Notes
+
+For each phase, add a completion summary here only after its exit checks pass. Keep each note concise and include verification results and unresolved risks. The completed summaries are required reading for all later phases.
+
+## Phase Completion Log
+
+### Phase 0 - Project Baseline and Requirements
+
+- **Files:** `AGENTS.md`, `fixtures/requests.json`.
+- **Delivered:** Agent/phase approval protocol, project and privacy decisions, design guidance based on `DESIGN.md`, architecture outline, environment variable contract, and four representative request fixtures.
+- **Verification:** Parsed `fixtures/requests.json` with PowerShell `ConvertFrom-Json`; all four fixtures loaded.
+- **Deviations:** No application scaffold or package scripts created; those belong to Phase 1.
+- **Unresolved risks:** Local model and hosted PII scanner choices still require implementation-time validation.
+- **Next:** Stop and wait for explicit user approval before Phase 1.
