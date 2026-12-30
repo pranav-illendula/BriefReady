@@ -89,7 +89,7 @@ Adjust this outline only when implementation evidence justifies a change; record
 | 2 | Supabase authentication and persistence | Complete; application-level OAuth testing pending | Phase 1 approval received |
 | 3 | Request analysis and structured extraction | Complete | Phase 0 approval |
 | 4 | OpenAI and Gemini providers | Implementation complete; live configuration verification pending | Phase 3 |
-| 5 | Editable brief, questions, and export | Pending | Phases 1 and 3 |
+| 5 | Editable brief, questions, and export | Complete | Phases 1 and 3 |
 | 6 | Optional browser WebGPU local AI | Pending | Phase 3 |
 | 7 | Quality, security, accessibility, and privacy | Pending | Phases 2, 4, 5, and 6 |
 | 8 | Deployment and handover | Pending | Phase 7 |
@@ -157,7 +157,7 @@ Adjust this outline only when implementation evidence justifies a change; record
 
 **Exit checks:** Users can edit or remove findings and export a brief that preserves source citations and unresolved fields.
 
-**Status:** Pending.
+**Status:** Complete; awaiting explicit user approval before Phase 6.
 
 ## Phase 6 - Optional Browser WebGPU Local AI
 
@@ -240,6 +240,15 @@ For each phase, add a completion summary here only after its exit checks pass. K
 - **Deviations:** Added `SUPABASE_SERVICE_ROLE_KEY` as a server-only prerequisite for Hosted AI quota control, in addition to account deletion, and a new database migration; this prevents browsers from directly consuming or changing the quota RPC.
 - **Unresolved risks:** The new migration has not been applied to the live Supabase project, the service-role key and hosted provider keys have not been configured/verified for this phase, and no live provider or quota RPC calls were attempted. `.env.local` was not inspected.
 - **Next:** Stop at the phase gate. Do not begin Phase 5 until the user explicitly approves it.
+
+### Phase 5 - Editable Brief, Questions, and Export
+
+- **Files:** `lib/briefs/export.ts`, `lib/briefs/export.test.ts`, `components/workspace/EditableBriefReview.tsx`, `components/workspace/BriefWorkspace.tsx`, `components/workspace/BriefWorkspace.module.css`, `components/workspace/BriefWorkspace.test.tsx`, and this phase log.
+- **Delivered:** Replaced the read-only analysis view with an editable review panel while keeping the illustrative sample strictly read-only. Users can edit a brief title, add/edit/remove findings (with `Edited`/`Added` markers and live status counts), preserve source citations when editing Confirmed/Unclear findings, keep Missing/unresolved fields synced across the review and export, add/edit/remove/reprioritize client questions (`P1`–`P3`, auto-sorted), reset edits back to the original analysis, copy the formatted plain-text brief to clipboard (with fallback error if clipboard access fails), and export a safely named `.txt` file. Also updated the source panel engine label to match the selected method, fixed `.providerSelect` vertical padding/sizing, and kept review/edit state strictly ephemeral (no durable storage).
+- **Verification:** `npm test` (10 files, 40 passed), `npm run lint` (0 errors), `npx tsc --noEmit` (0 errors), `npm run build` (succeeded). Live browser verification at desktop (`1280×800`) and mobile (`390×844`) confirmed editing/adding/removing findings, live missing-field sync, question reprioritization/addition, clipboard copy, `.txt` download (`briefready-acme-launch-site.txt`), edit reset, updated Hosted AI engine label, zero console errors, zero failed requests, and no horizontal overflow on mobile.
+- **Deviations:** Extracted `EditableBriefReview.tsx` from `BriefWorkspace.tsx` and added pure formatting helpers under `lib/briefs/export.ts`. Included minor in-scope UI fixes for `.providerSelect` spacing and accurate provider/review hints.
+- **Unresolved risks:** Edits are ephemeral and are not yet persisted to the normalized Supabase `brief_findings`/`brief_citations`/`brief_questions` tables (saving still stores `source_text` only). Phase 2 live Google OAuth and Phase 4 live provider/quota verification remain pending because `.env.local` is empty (0 bytes).
+- **Next:** Stop at the phase gate. Do not begin Phase 6 until the user explicitly approves it.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

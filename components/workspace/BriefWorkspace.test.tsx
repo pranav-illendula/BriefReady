@@ -166,4 +166,124 @@ describe("BriefWorkspace", () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it("lets users edit, add, and remove findings while keeping citations and missing fields in copy/export", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((_input, init) =>
+      analyzeRequest(new Request("http://localhost/api/analyze", init)),
+    );
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const createObjectURL = vi.fn(() => "blob:briefready-test");
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", {
+      value: createObjectURL,
+      configurable: true,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      value: revokeObjectURL,
+      configurable: true,
+    });
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+
+    render(<BriefWorkspace />);
+
+    fireEvent.change(screen.getByLabelText("Paste a project request"), {
+      target: { value: "Build a modern website quickly." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /review request/i }));
+    await screen.findByText("Deterministic analysis · no hosted AI provider was used.");
+
+    // Edit the Confirmed Deliverable finding while keeping its citation intact.
+    fireEvent.click(screen.getByRole("button", { name: "Edit finding: Deliverable" }));
+    fireEvent.change(screen.getByLabelText("Detail"), {
+      target: { value: "Marketing website (reviewed)" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(screen.getByText("Marketing website (reviewed)")).toBeInTheDocument();
+    expect(screen.getByText("Edited")).toBeInTheDocument();
+
+    // Add a custom Missing finding and remove Target audience.
+    fireEvent.click(screen.getByRole("button", { name: "+ Add finding" }));
+    fireEvent.change(screen.getByLabelText("Category"), {
+      target: { value: "Budget" },
+    });
+    fireEvent.change(screen.getByLabelText("Status"), {
+      target: { value: "missing" },
+    });
+    fireEvent.change(screen.getByLabelText("Detail"), {
+      target: { value: "No budget range provided." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add finding" }));
+    expect(screen.getByText("No budget range provided.")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove finding: Target audience" }));
+    expect(screen.queryByText("No target audience is specified.")).not.toBeInTheDocument();
+
+    // Reprioritize and edit a question, and add a new high-priority question.
+    fireEvent.click(screen.getByRole("button", { name: "+ Add question" }));
+    fireEvent.change(screen.getByLabelText("Priority"), {
+      target: { value: "1" },
+    });
+    fireEvent.change(screen.getByLabelText("Question"), {
+      target: { value: "What is the approved budget range?" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add question" }));
+
+    // Copy brief and inspect exported plain text.
+    fireEvent.change(screen.getByLabelText("Brief title"), {
+      target: { value: "Acme Website Refresh" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Copy brief" }));
+    expect(await screen.findByText("Brief copied to clipboard.")).toBeInTheDocument();
+    const copied = writeText.mock.calls[0][0] as string;
+    expect(copied).toContain("BRIEFREADY — Acme Website Refresh");
+    expect(copied).toContain("- [Deliverable] Marketing website (reviewed) (edited)");
+    expect(copied).toContain('Source [15-22]: "website"');
+    expect(copied).toContain("MISSING / UNRESOLVED FIELDS");
+    expect(copied).toContain("- [Budget] No budget range provided. (added)");
+    expect(copied).not.toContain("No target audience is specified.");
+    expect(copied).toContain(
+      "[P1 · High priority (P1)] What is the approved budget range? (added)",
+    );
+
+    // Export .txt creates and cleans up an object URL.
+    fireEvent.click(screen.getByRole("button", { name: "Export .txt" }));
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:briefready-test");
+    expect(screen.getByText("Exported briefready-acme-website-refresh.txt.")).toBeInTheDocument();
+
+    // Reset edits restores the original analysis output.
+    fireEvent.click(screen.getByRole("button", { name: "Reset edits" }));
+    expect(screen.getByText("No target audience is specified.")).toBeInTheDocument();
+    expect(screen.queryByText("Marketing website (reviewed)")).not.toBeInTheDocument();
+    expect(screen.queryByText("No budget range provided.")).not.toBeInTheDocument();
+  });
+
+  it("shows a fallback error if clipboard copy fails", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((_input, init) =>
+      analyzeRequest(new Request("http://localhost/api/analyze", init)),
+    );
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
+      configurable: true,
+    });
+
+    render(<BriefWorkspace />);
+    fireEvent.change(screen.getByLabelText("Paste a project request"), {
+      target: { value: "Build a website." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /review request/i }));
+    await screen.findByText("Deterministic analysis · no hosted AI provider was used.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy brief" }));
+    expect(
+      await screen.findByText("Could not copy to clipboard. Use Export .txt instead."),
+    ).toBeInTheDocument();
+  });
 });

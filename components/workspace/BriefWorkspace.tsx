@@ -10,6 +10,7 @@ import { getSupabaseConfig } from "../../lib/supabase/config";
 import { createSupabaseBrowserClient } from "../../lib/supabase/client";
 import type { AnalysisResult } from "../../lib/analysis/types";
 import { validateAnalysisOutput } from "../../lib/analysis/validation";
+import { EditableBriefReview } from "./EditableBriefReview";
 
 const exampleRequest = requestFixtures.find(
   (fixture) => fixture.id === "incomplete-project-request",
@@ -100,6 +101,7 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
   const [request, setRequest] = useState("");
   const [reviewMode, setReviewMode] = useState<ReviewMode>("empty");
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
+  const [analysisVersion, setAnalysisVersion] = useState(0);
   const [analysisDisclosure, setAnalysisDisclosure] = useState(
     "Deterministic analysis · no hosted AI provider was used.",
   );
@@ -427,6 +429,7 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
         return;
       }
       setAnalysisResult(checked.value);
+      setAnalysisVersion((version) => version + 1);
       setRequiresUnredactedConsent(false);
       const responseRecord: Record<string, unknown> = isRecord(body) ? body : {};
       if (responseRecord.mode === "hosted") {
@@ -880,7 +883,11 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
             <div className={styles.analyzeRow}>
               <div className={styles.engineNote}>
                 <span className={styles.engineDot} aria-hidden="true" />
-                Deterministic checks · no hosted AI
+                {selectedProvider === "deterministic"
+                  ? "Deterministic checks · no hosted AI"
+                  : selectedProvider === "openai"
+                    ? "Hosted AI · OpenAI (with consent)"
+                    : "Hosted AI · Gemini (with consent)"}
               </div>
               <button
                 className={styles.analyzeButton}
@@ -927,9 +934,14 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
             {reviewMode === "sample" ? (
               <SampleReview />
             ) : reviewMode === "analysis" && analysisResult ? (
-              <AnalysisReview
+              <EditableBriefReview
+                key={analysisVersion}
                 result={analysisResult}
+                sourceText={request}
                 disclosure={analysisDisclosure}
+                onStatusPill={(tone, children) => (
+                  <StatusPill tone={tone}>{children}</StatusPill>
+                )}
               />
             ) : (
               <div className={styles.emptyReview}>
@@ -1126,103 +1138,7 @@ function SampleReview() {
       </section>
       <p className={styles.reviewHint}>
         <span aria-hidden="true">↳</span>
-        Edit or remove any item before sharing.
-      </p>
-    </div>
-  );
-}
-
-function AnalysisReview({
-  result,
-  disclosure,
-}: {
-  result: AnalysisResult;
-  disclosure: string;
-}) {
-  const missingCount = result.findings.filter(
-    (finding) => finding.status === "missing",
-  ).length;
-
-  return (
-    <div className={styles.sampleContent} aria-labelledby="review-title">
-      <div className={styles.previewCallout}>
-        <span className={styles.previewIcon} aria-hidden="true">
-          i
-        </span>
-        {disclosure}
-      </div>
-
-      <section className={styles.reviewSection} aria-labelledby="details-heading">
-        <div className={styles.sectionTitle}>
-          <h3 id="details-heading">Extracted details</h3>
-          <span>{result.findings.length} items</span>
-        </div>
-        {result.findings.map((finding, index) => (
-          <div className={styles.finding} key={`${finding.category}-${index}`}>
-            <div className={styles.findingTopline}>
-              <StatusPill tone={finding.status}>{finding.status}</StatusPill>
-              <span className={styles.category}>{finding.category}</span>
-            </div>
-            <p className={styles.findingText}>{finding.content}</p>
-            {finding.citations.map((citation) => (
-              <blockquote
-                className={styles.citation}
-                key={`${citation.start}-${citation.end}`}
-              >
-                “{citation.quote}”
-              </blockquote>
-            ))}
-          </div>
-        ))}
-      </section>
-
-      <section className={styles.reviewSection} aria-labelledby="missing-heading">
-        <div className={styles.sectionTitle}>
-          <h3 id="missing-heading">Missing details</h3>
-          <span>{missingCount} fields</span>
-        </div>
-        {missingCount ? (
-          <div className={styles.missingList}>
-            {result.findings
-              .filter((finding) => finding.status === "missing")
-              .map((finding, index) => (
-                <div
-                  className={styles.missingItem}
-                  key={`${finding.category}-${index}`}
-                >
-                  <StatusPill tone="missing">Missing</StatusPill>
-                  <span>{finding.category}</span>
-                </div>
-              ))}
-          </div>
-        ) : (
-          <p className={styles.findingText}>No missing fields were detected.</p>
-        )}
-      </section>
-
-      <section className={styles.reviewSection} aria-labelledby="questions-heading">
-        <div className={styles.sectionTitle}>
-          <h3 id="questions-heading">Ask the client</h3>
-          <span>Prioritized</span>
-        </div>
-        {result.questions.length ? (
-          <ol className={styles.questionList}>
-            {result.questions.map((question, index) => (
-              <li key={`${question.priority}-${question.text}`}>
-                <span className={styles.priority}>
-                  {String(index + 1).padStart(2, "0")}
-                </span>
-                <span>{question.text}</span>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <p className={styles.findingText}>No follow-up questions were generated.</p>
-        )}
-      </section>
-      <p className={styles.reviewHint}>
-        <span aria-hidden="true">↳</span>
-        Deterministic checks are limited; verify every finding and citation.
+        Run a review to edit findings, reprioritize questions, and export.
       </p>
     </div>
   );
