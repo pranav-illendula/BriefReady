@@ -21,6 +21,7 @@ function applySecurityHeaders(request: NextRequest, response: NextResponse) {
   }
   const enableHttpsHardening = shouldEnableHttpsHardening({
     nodeEnv: process.env.NODE_ENV,
+    vercelEnv: process.env.VERCEL_ENV,
     protocol: request.nextUrl.protocol,
     forwardedProto: request.headers.get("x-forwarded-proto"),
     hostname,

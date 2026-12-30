@@ -39,20 +39,21 @@ export function isLoopbackHostname(hostname: string): boolean {
 
 export function shouldEnableHttpsHardening(input: {
   nodeEnv?: string;
+  vercelEnv?: string;
   protocol?: string;
   forwardedProto?: string | null;
   hostname: string;
 }): boolean {
   if (input.nodeEnv !== "production") return false;
+  if (input.vercelEnv !== undefined && input.vercelEnv !== "production") {
+    return false;
+  }
   if (isLoopbackHostname(input.hostname)) return false;
 
-  const forwardedProto = input.forwardedProto
-    ?.split(",")[0]
-    ?.trim()
-    .toLowerCase();
+  const trimmedProto = input.forwardedProto?.trim().toLowerCase();
   const isHttps =
-    forwardedProto === "https" ||
-    (!forwardedProto && input.protocol === "https:");
+    trimmedProto === "https" ||
+    (!trimmedProto && input.protocol === "https:");
 
   return isHttps;
 }

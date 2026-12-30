@@ -211,6 +211,9 @@ describe("BriefWorkspace", () => {
     fireEvent.change(screen.getByLabelText("Analysis method"), {
       target: { value: "local" },
     });
+    expect(
+      screen.getByText(/dedicated GPU for reliable speed and stability/i),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /review with local ai/i }));
 
     expect(fetchMock).not.toHaveBeenCalled();

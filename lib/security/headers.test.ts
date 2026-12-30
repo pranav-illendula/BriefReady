@@ -66,6 +66,57 @@ describe("security headers helper", () => {
     expect(isLoopbackHostname("[::1]")).toBe(true);
     expect(isLoopbackHostname("briefready.example")).toBe(false);
 
+    // Production + HTTPS -> HSTS enabled
+    expect(
+      shouldEnableHttpsHardening({
+        nodeEnv: "production",
+        vercelEnv: "production",
+        protocol: "http:",
+        forwardedProto: "https",
+        hostname: "briefready.example",
+      }),
+    ).toBe(true);
+    expect(
+      shouldEnableHttpsHardening({
+        nodeEnv: "production",
+        vercelEnv: "production",
+        protocol: "http:",
+        forwardedProto: " HTTPS ",
+        hostname: "briefready.example",
+      }),
+    ).toBe(true);
+    expect(
+      shouldEnableHttpsHardening({
+        nodeEnv: "production",
+        protocol: "https:",
+        forwardedProto: null,
+        hostname: "briefready.example",
+      }),
+    ).toBe(true);
+
+    // Preview + HTTPS -> HSTS absent
+    expect(
+      shouldEnableHttpsHardening({
+        nodeEnv: "production",
+        vercelEnv: "preview",
+        protocol: "http:",
+        forwardedProto: "https",
+        hostname: "briefready-preview.vercel.app",
+      }),
+    ).toBe(false);
+
+    // Development -> HSTS absent
+    expect(
+      shouldEnableHttpsHardening({
+        nodeEnv: "development",
+        vercelEnv: "development",
+        protocol: "https:",
+        forwardedProto: "https",
+        hostname: "briefready.example",
+      }),
+    ).toBe(false);
+
+    // Localhost HTTP -> HSTS absent
     expect(
       shouldEnableHttpsHardening({
         nodeEnv: "production",
@@ -74,9 +125,32 @@ describe("security headers helper", () => {
         hostname: "localhost",
       }),
     ).toBe(false);
+
+    // Multi-value forwarded protocol header -> rejected
     expect(
       shouldEnableHttpsHardening({
         nodeEnv: "production",
+        vercelEnv: "production",
+        protocol: "http:",
+        forwardedProto: "https, http",
+        hostname: "briefready.example",
+      }),
+    ).toBe(false);
+    expect(
+      shouldEnableHttpsHardening({
+        nodeEnv: "production",
+        vercelEnv: "production",
+        protocol: "https:",
+        forwardedProto: "https, https",
+        hostname: "briefready.example",
+      }),
+    ).toBe(false);
+
+    // Spoofed forwarded headers on localhost -> HSTS absent
+    expect(
+      shouldEnableHttpsHardening({
+        nodeEnv: "production",
+        vercelEnv: "production",
         protocol: "http:",
         forwardedProto: "https",
         hostname: "localhost",
@@ -84,35 +158,23 @@ describe("security headers helper", () => {
     ).toBe(false);
     expect(
       shouldEnableHttpsHardening({
-        nodeEnv: "development",
-        protocol: "https:",
+        nodeEnv: "production",
+        vercelEnv: "production",
+        protocol: "http:",
         forwardedProto: "https",
-        hostname: "briefready.example",
+        hostname: "127.0.0.1",
       }),
     ).toBe(false);
+
+    // Plain HTTP on production hostname -> HSTS absent
     expect(
       shouldEnableHttpsHardening({
         nodeEnv: "production",
+        vercelEnv: "production",
         protocol: "http:",
         forwardedProto: "http",
         hostname: "briefready.example",
       }),
     ).toBe(false);
-    expect(
-      shouldEnableHttpsHardening({
-        nodeEnv: "production",
-        protocol: "http:",
-        forwardedProto: "https",
-        hostname: "briefready.example",
-      }),
-    ).toBe(true);
-    expect(
-      shouldEnableHttpsHardening({
-        nodeEnv: "production",
-        protocol: "https:",
-        forwardedProto: null,
-        hostname: "briefready.example",
-      }),
-    ).toBe(true);
   });
 });

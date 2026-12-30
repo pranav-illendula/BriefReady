@@ -1191,6 +1191,11 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
                       run in Local AI mode.
                     </span>
                   </label>
+                  <p className={styles.localStatusText}>
+                    Recommended: a dedicated GPU for reliable speed and
+                    stability. Integrated graphics may run significantly slower
+                    or run out of memory.
+                  </p>
                   <div className={styles.localModelActions}>
                     <button
                       className={styles.miniButton}
