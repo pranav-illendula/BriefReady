@@ -80,8 +80,8 @@ Adjust this outline only when implementation evidence justifies a change; record
 
 | Phase | Name | Status | Prerequisite |
 |---|---|---|---|
-| 0 | Project baseline and requirements | Complete; awaiting user approval | None |
-| 1 | Application scaffold and design system | Pending | Phase 0 approval |
+| 0 | Project baseline and requirements | Complete | None |
+| 1 | Application scaffold and design system | Complete; awaiting user approval | Phase 0 approval received |
 | 2 | Supabase authentication and persistence | Pending | Phase 0 approval |
 | 3 | Request analysis and structured extraction | Pending | Phase 0 approval |
 | 4 | OpenAI and Gemini providers | Pending | Phase 3 |
@@ -100,7 +100,90 @@ Adjust this outline only when implementation evidence justifies a change; record
 - `fixtures/requests.json` covers complete, incomplete, ambiguous, and prompt-injection-containing requests.
 - Fixture JSON parses successfully.
 
-**Status:** Complete; waiting for the user's explicit approval before Phase 1.
+**Status:** Complete; explicit user approval for Phase 1 received.
+
+## Phase 1 - Application Scaffold and Design System
+
+**Scope:** Create the Next.js/TypeScript application shell and the responsive source/review workspace using `DESIGN.md`.
+
+**Exit checks:**
+
+- Desktop shows source and review panels side by side; mobile stacks them.
+- The source input, sample review, citations, missing fields, questionnaire, guest/signed-in identity states, save notice, empty state, loading state, and unavailable-analysis/validation notices are represented.
+- The sample is explicitly labeled illustrative and never presented as generated analysis.
+- Keyboard focus and responsive layouts are checked; lint, tests, and production build pass.
+
+**Status:** Complete; waiting for the user's explicit approval before Phase 2.
+
+## Phase 2 - Supabase Authentication and Persistence
+
+**Scope:** Add Google OAuth, user-owned Supabase PostgreSQL persistence, and save/load/delete flows.
+
+**Entry:** Phase 1 completion reported; user approval required.
+
+**Exit checks:** RLS isolates users' records; anonymous analysis remains available; an explicit Save action prompts sign-in and stores the chosen brief.
+
+**Status:** Pending.
+
+## Phase 3 - Request Analysis and Structured Extraction
+
+**Scope:** Define and implement structured extraction, source citation verification, hosted-mode PII handling, and deterministic analysis.
+
+**Entry:** Phase 1 completion reported; user approval required.
+
+**Exit checks:** Strict schema and source-offset checks prevent unsupported Confirmed items; deterministic fixtures complete without an AI provider.
+
+**Status:** Pending.
+
+## Phase 4 - OpenAI and Gemini Providers
+
+**Scope:** Add user-consented Hosted AI through server-side OpenAI/Gemini integrations with provider failure handling and abuse controls.
+
+**Entry:** Phase 3 complete; user approval required.
+
+**Exit checks:** Secrets stay server-side; text is not sent without consent; PII scanner failure requires additional consent before unredacted pass-through.
+
+**Status:** Pending.
+
+## Phase 5 - Editable Brief, Questions, and Export
+
+**Scope:** Add human editing, prioritized questions, and copy/plain-text export.
+
+**Entry:** Phases 1 and 3 complete; user approval required.
+
+**Exit checks:** Users can edit or remove findings and export a brief that preserves source citations and unresolved fields.
+
+**Status:** Pending.
+
+## Phase 6 - Optional Browser WebGPU Local AI
+
+**Scope:** Add opt-in in-browser model download and local inference, separate from Hosted AI and persistence.
+
+**Entry:** Phase 3 complete; user approval required.
+
+**Exit checks:** Model download is consented and visible; Local AI sends no request text to a server and passes its fixture quality gate or falls back safely.
+
+**Status:** Pending.
+
+## Phase 7 - Quality, Security, Accessibility, and Privacy
+
+**Scope:** Validate core flows, privacy boundaries, security controls, resilience, and accessibility.
+
+**Entry:** Phases 2, 4, 5, and 6 complete; user approval required.
+
+**Exit checks:** Targeted tests pass; privacy, security, and accessibility checks are recorded with unresolved risks.
+
+**Status:** Pending.
+
+## Phase 8 - Deployment and Handover
+
+**Scope:** Deploy and verify the judge-accessible Vercel demo and provide setup/handover guidance.
+
+**Entry:** Phase 7 complete; user approval required.
+
+**Exit checks:** Public demo, auth, persistence, AI fallback, and export are verified for evaluation.
+
+**Status:** Pending.
 
 ## Later Phase Notes
 
@@ -115,4 +198,31 @@ For each phase, add a completion summary here only after its exit checks pass. K
 - **Verification:** Parsed `fixtures/requests.json` with PowerShell `ConvertFrom-Json`; all four fixtures loaded.
 - **Deviations:** No application scaffold or package scripts created; those belong to Phase 1.
 - **Unresolved risks:** Local model and hosted PII scanner choices still require implementation-time validation.
-- **Next:** Stop and wait for explicit user approval before Phase 1.
+- **Next:** User approved Phase 1; that phase is now complete and awaits approval before Phase 2.
+
+### Phase 1 - Application Scaffold and Design System
+
+- **Files:** Next.js app shell, workspace component/styles, icon, README, test setup/configuration, and workspace tests.
+- **Delivered:** Responsive source/review workspace styled from `DESIGN.md`; fixture-backed illustrative result, empty and guest/signed-in identity states, save warning, input validation, loading/unavailable-analysis notices, citation details, missing fields, and prioritized question examples. No analysis, auth, persistence, or AI provider is represented as working.
+- **Verification:** `npm test` (5 passed), `npm run lint`, and `npm run build` passed. Browser checked at desktop and mobile widths; workspace panels were side-by-side on desktop and stacked on mobile; keyboard focus moved through controls.
+- **Deviations:** Analysis action is an explicit non-functional scaffold notice until the extraction phase. Sample review is clearly labeled illustrative.
+- **Unresolved risks:** Actual analysis, authentication, persistence, and AI provider behavior remain unimplemented.
+- **Next:** Stop and wait for explicit user approval before Phase 2.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
