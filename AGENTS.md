@@ -54,9 +54,11 @@ Expected environment variable names (never commit actual secrets):
 
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
-- `SUPABASE_SERVICE_ROLE_KEY` (server-only; needed only for account deletion)
+- `SUPABASE_SERVICE_ROLE_KEY` (server-only; needed for account deletion and Hosted AI quota controls)
 - `OPENAI_API_KEY`
 - `GEMINI_API_KEY`
+- `OPENAI_MODEL` (optional server-only model override)
+- `GEMINI_MODEL` (optional server-only model override)
 
 Google OAuth provider credentials and redirect URLs are configured in Supabase and the deployment dashboard. Local WebGPU inference must not require hosted AI keys.
 
@@ -85,8 +87,8 @@ Adjust this outline only when implementation evidence justifies a change; record
 | 0 | Project baseline and requirements | Complete | None |
 | 1 | Application scaffold and design system | Complete | Phase 0 approval received |
 | 2 | Supabase authentication and persistence | Complete; application-level OAuth testing pending | Phase 1 approval received |
-| 3 | Request analysis and structured extraction | Complete; Phase 4 awaits approval | Phase 0 approval |
-| 4 | OpenAI and Gemini providers | Pending | Phase 3 |
+| 3 | Request analysis and structured extraction | Complete | Phase 0 approval |
+| 4 | OpenAI and Gemini providers | Implementation complete; live configuration verification pending | Phase 3 |
 | 5 | Editable brief, questions, and export | Pending | Phases 1 and 3 |
 | 6 | Optional browser WebGPU local AI | Pending | Phase 3 |
 | 7 | Quality, security, accessibility, and privacy | Pending | Phases 2, 4, 5, and 6 |
@@ -135,17 +137,17 @@ Adjust this outline only when implementation evidence justifies a change; record
 
 **Exit checks:** Strict schema and source-offset checks prevent unsupported Confirmed items; deterministic fixtures complete without an AI provider. Hosted-mode PII scanning uses patterns plus named-entity recognition, makes no anonymization guarantee, and requires additional consent rather than returning unredacted text after scanner failure.
 
-**Status:** Complete; explicit user approval is required before Phase 4.
+**Status:** Complete; Phase 4 is approved and in progress.
 
 ## Phase 4 - OpenAI and Gemini Providers
 
-**Scope:** Add user-consented Hosted AI through server-side OpenAI/Gemini integrations with provider failure handling and abuse controls.
+**Scope:** Add user-consented Hosted AI through server-side OpenAI/Gemini integrations with provider failure handling, shared request/token usage accounting, atomic quotas, and abuse controls.
 
 **Entry:** Phase 3 complete; user approval required.
 
-**Exit checks:** Secrets stay server-side; text is not sent without consent; PII scanner failure requires additional consent before unredacted pass-through.
+**Exit checks:** Secrets stay server-side; text is not sent without consent; PII scanner failure requires additional consent before unredacted pass-through; selected-provider output is validated against original source offsets; provider failures fall back deterministically without cross-provider failover; shared quotas and aggregate usage recording exclude request text.
 
-**Status:** Pending.
+**Status:** Implementation complete; live provider and Supabase quota verification pending.
 
 ## Phase 5 - Editable Brief, Questions, and Export
 
@@ -228,7 +230,16 @@ For each phase, add a completion summary here only after its exit checks pass. K
 - **Verification:** `npm test` (18 passed), `npm run lint`, `npx tsc --noEmit`, `npm run build`, and browser verification of a complete fixture with citations and no horizontal overflow at 390px.
 - **Deviations:** Deterministic extraction is deliberately heuristic and conservative; Hosted AI integration/consent wiring belongs to Phase 4, and the scanner is not called by deterministic or Local AI paths.
 - **Unresolved risks:** Heuristics may miss or misclassify nuance and must be reviewed by users. PII detection is best-effort, not guaranteed anonymization; no hosted provider consumes its result yet. Live Supabase setup from Phase 2 remains unverified.
-- **Next:** Stop at the phase gate. Do not begin Phase 4 until the user explicitly approves it.
+- **Next:** User approved Phase 4; work is limited to hosted AI providers.
+
+### Phase 4 - OpenAI and Gemini Providers (implementation handoff)
+
+- **Files:** Hosted OpenAI Responses and Gemini Interactions adapters, `/api/hosted-analyze`, source-citation remapping, consent UI, shared usage migration/types/helpers, focused provider/API/workspace/quota tests, README, and environment example.
+- **Delivered:** Deterministic analysis remains the default. Hosted requests require named-provider consent, use best-effort Hosted-only PII redaction, and require a second explicit consent before unredacted pass-through if scanning fails. Provider output is mapped and validated against original source offsets; provider failure or invalid output falls back deterministically without switching providers. Server-only keys, bounded input/output, one same-provider retry, and atomic 10-per-client / 500-project daily quotas are implemented. Usage stores token/request aggregates and keyed address hashes, not request text or raw addresses.
+- **Verification:** `npm test` (34 passed), `npm run lint`, `npx tsc --noEmit`, `npm run build`, and browser verification of provider-consent UI at mobile width with no horizontal overflow.
+- **Deviations:** Added `SUPABASE_SERVICE_ROLE_KEY` as a server-only prerequisite for Hosted AI quota control, in addition to account deletion, and a new database migration; this prevents browsers from directly consuming or changing the quota RPC.
+- **Unresolved risks:** The new migration has not been applied to the live Supabase project, the service-role key and hosted provider keys have not been configured/verified for this phase, and no live provider or quota RPC calls were attempted. `.env.local` was not inspected.
+- **Next:** Stop at the phase gate. Do not begin Phase 5 until the user explicitly approves it.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

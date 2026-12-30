@@ -89,4 +89,81 @@ describe("BriefWorkspace", () => {
       "Paste a project request before starting a review.",
     );
   });
+
+  it("requires provider-specific consent before sending a hosted request", () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    render(<BriefWorkspace />);
+
+    fireEvent.change(screen.getByLabelText("Paste a project request"), {
+      target: { value: "Build a website." },
+    });
+    fireEvent.change(screen.getByLabelText("Analysis method"), {
+      target: { value: "openai" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /review with hosted ai/i }));
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Confirm that you want to send this request to OpenAI",
+    );
+  });
+
+  it("asks for separate consent before an unredacted provider pass-through", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: "Additional consent required.",
+            requiresAdditionalConsent: true,
+          }),
+          { status: 428, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            analysis: { findings: [], questions: [] },
+            mode: "hosted",
+            provider: "gemini",
+            disclosure: "unredacted",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    render(<BriefWorkspace />);
+
+    fireEvent.change(screen.getByLabelText("Paste a project request"), {
+      target: { value: "Build a website." },
+    });
+    fireEvent.change(screen.getByLabelText("Analysis method"), {
+      target: { value: "gemini" },
+    });
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: /I consent to sending this request to Google Gemini/i,
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /review with hosted ai/i }));
+
+    const unredactedConsent = await screen.findByRole("checkbox", {
+      name: /original, unredacted request/i,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(unredactedConsent);
+    fireEvent.click(screen.getByRole("button", { name: /review with hosted ai/i }));
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const secondRequest = fetchMock.mock.calls[1][1];
+    expect(JSON.parse(String(secondRequest?.body))).toMatchObject({
+      provider: "gemini",
+      hostedConsent: true,
+      unredactedConsent: true,
+    });
+    expect(
+      await screen.findByText(
+        "Unredacted request sent to Gemini with your additional consent.",
+      ),
+    ).toBeInTheDocument();
+  });
 });

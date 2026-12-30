@@ -5,44 +5,14 @@ import {
   validateAnalysisOutput,
 } from "../../../lib/analysis/validation";
 import { privateJson } from "../../../lib/supabase/api-response";
+import { readJsonBody } from "../../../lib/analysis/request-body";
 
 const MAX_REQUEST_BYTES = MAX_ANALYSIS_SOURCE_LENGTH * 6 + 1_024;
-
-async function readJsonBody(request: Request): Promise<unknown> {
-  const contentLength = request.headers.get("content-length");
-  if (contentLength && Number(contentLength) > MAX_REQUEST_BYTES) {
-    throw new RangeError("request_too_large");
-  }
-
-  const reader = request.body?.getReader();
-  if (!reader) throw new SyntaxError("empty_request_body");
-
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    totalBytes += value.byteLength;
-    if (totalBytes > MAX_REQUEST_BYTES) {
-      await reader.cancel();
-      throw new RangeError("request_too_large");
-    }
-    chunks.push(value);
-  }
-
-  const body = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)) as unknown;
-}
 
 export async function POST(request: Request) {
   let body: unknown;
   try {
-    body = await readJsonBody(request);
+    body = await readJsonBody(request, MAX_REQUEST_BYTES);
   } catch (error) {
     if (error instanceof RangeError && error.message === "request_too_large") {
       return privateJson(

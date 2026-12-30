@@ -137,7 +137,24 @@ export type Database = {
       >;
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      reserve_hosted_ai_request: {
+        Args: {
+          p_client_hash: string;
+          p_client_daily_limit: number;
+          p_global_daily_limit: number;
+        };
+        Returns: boolean;
+      };
+      record_hosted_ai_usage: {
+        Args: {
+          p_client_hash: string;
+          p_input_tokens: number;
+          p_output_tokens: number;
+        };
+        Returns: undefined;
+      };
+    };
     Enums: {
       brief_finding_status: "confirmed" | "unclear" | "missing";
     };

@@ -4,7 +4,7 @@ BriefReady helps freelancers and small teams turn a project request into a revie
 
 ## Current phase
 
-Phase 3 adds deterministic request analysis, source-verified citations, missing-field questions, and strict structured-output validation. Analysis does not call OpenAI or Gemini. A server-side, best-effort PII scanner is available for later Hosted AI integration; it is not used for deterministic or Local AI processing. If scanning fails, it returns a state requiring additional user consent rather than returning the original text for pass-through. The illustrative sample remains separate from generated analysis.
+Phase 4 adds optional, explicitly consented OpenAI and Gemini analysis alongside deterministic analysis. Hosted provider results are validated against the original request; Local AI is still a later phase. The illustrative sample remains separate from generated analysis.
 
 ## Run locally
 
@@ -24,19 +24,22 @@ Open [http://localhost:3000](http://localhost:3000).
 5. In Supabase **Authentication → URL Configuration**, set the site URL and add the app callback URL to the redirect allow list, for example `http://localhost:3000/auth/callback` and `https://<your-domain>/auth/callback`.
 6. Restart the app. Saving a guest request requires explicit confirmation before the request is temporarily held in `sessionStorage` for up to 10 minutes to survive Google sign-in. The request is uploaded only after authentication; the handoff is cleared after upload, cancellation, or expiry.
 
-`SUPABASE_SERVICE_ROLE_KEY` is optional for ordinary sign-in and brief management. Set it only as a server-side secret if account deletion should be enabled; never expose it with a `NEXT_PUBLIC_` name. Saved briefs are user-owned and protected with database row-level security. No request text is written to application logs.
+`SUPABASE_SERVICE_ROLE_KEY` is required server-side for account deletion and the shared Hosted AI usage controls. It must never be exposed with a `NEXT_PUBLIC_` name or sent to the browser. Saved briefs are user-owned and protected with database row-level security. No request text is written to application logs.
 
 ## Request analysis and privacy
 
-The current **Review request** action sends the request to BriefReady's own `/api/analyze` endpoint for deterministic processing only; no external AI provider receives it. The endpoint limits input size, validates the output shape, verifies each citation against the original source offsets, and will not leave an unsupported finding Confirmed. These deterministic checks are intentionally limited; verify every finding and citation. OpenAI/Gemini processing and the consent flow are a later phase.
+The **Analysis method** defaults to deterministic processing, which sends the request only to BriefReady's `/api/analyze` endpoint and does not call an external model. Choosing OpenAI or Gemini requires a fresh, explicit consent before the request is sent. The consent identifies the selected provider and discloses best-effort PII redaction (patterns plus named-entity recognition), with no preview and no guarantee of anonymization. PII scanning runs only for Hosted AI, never deterministic or Local AI. If the scanner fails, no provider request is made unless the user separately consents to unredacted pass-through. Provider selection never silently switches to the other provider.
 
-Hosted-mode PII redaction uses patterns plus in-process named-entity recognition and is best-effort, not guaranteed anonymization. It is only for Hosted AI and has no per-request redaction preview. The scanner module is not called by the current deterministic endpoint. A scanner failure signals that additional explicit consent would be required before any unredacted hosted pass-through; the provider request itself is not implemented yet.
+OpenAI uses the Responses API (default model `gpt-4.1-mini`); Gemini uses the Interactions API (default model `gemini-2.5-flash-lite`). Optional `OPENAI_MODEL` and `GEMINI_MODEL` values can override these defaults. Keep both API keys server-side. Hosted requests are limited to 20,000 characters and 2,048 output tokens. Model output must pass strict shape, exact quote/offset, and literal-evidence validation against the original request. Citations that overlap a redacted span are not remapped and cannot support Confirmed findings. If a provider fails or its output is invalid, the user receives deterministic analysis instead; text is never sent to the other provider as fallback.
+
+Before enabling Hosted AI, apply [`supabase/migrations/20261231000000_hosted_ai_usage.sql`](./supabase/migrations/20261231000000_hosted_ai_usage.sql) after the existing schema migration, then configure `SUPABASE_SERVICE_ROLE_KEY`, `OPENAI_API_KEY`, and/or `GEMINI_API_KEY` as server-only environment variables. This migration adds shared atomic request limits of 10 requests per client address per UTC day and 500 per project per UTC day. It stores only daily request/token aggregates and an HMAC of the client address, never the raw address or request text; rows older than 30 days are removed when a new reservation is processed. If quota controls are unavailable or exhausted, the request is not sent to a provider and deterministic analysis is returned. Live provider behavior requires valid provider credentials and has not been verified without them.
 
 ## Checks
 
 ```bash
 npm test
 npm run lint
+npx tsc --noEmit
 npm run build
 ```
 

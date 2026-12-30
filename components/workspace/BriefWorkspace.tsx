@@ -16,6 +16,7 @@ const exampleRequest = requestFixtures.find(
 )?.request;
 
 type ReviewMode = "empty" | "sample" | "analysis";
+type AnalysisProvider = "deterministic" | "openai" | "gemini";
 
 type WorkspaceUser = {
   id: string;
@@ -45,6 +46,14 @@ function getWorkspaceUser(user: {
       ? metadataName.trim()
       : user.email?.split("@")[0] || "Signed in";
   return { id: user.id, displayName };
+}
+
+function isAnalysisProvider(value: string): value is AnalysisProvider {
+  return value === "deterministic" || value === "openai" || value === "gemini";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 async function readApiError(response: Response, fallback: string): Promise<string> {
@@ -91,6 +100,14 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
   const [request, setRequest] = useState("");
   const [reviewMode, setReviewMode] = useState<ReviewMode>("empty");
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
+  const [analysisDisclosure, setAnalysisDisclosure] = useState(
+    "Deterministic analysis · no hosted AI provider was used.",
+  );
+  const [selectedProvider, setSelectedProvider] =
+    useState<AnalysisProvider>("deterministic");
+  const [hostedConsent, setHostedConsent] = useState(false);
+  const [unredactedConsent, setUnredactedConsent] = useState(false);
+  const [requiresUnredactedConsent, setRequiresUnredactedConsent] = useState(false);
   const [notice, setNotice] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [currentUser, setCurrentUser] = useState<WorkspaceUser | null>(initialUser);
@@ -314,8 +331,12 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
     setIsLoading(false);
     setRequest(exampleRequest ?? "");
     setAnalysisResult(null);
+    setAnalysisDisclosure("Deterministic analysis · no hosted AI provider was used.");
     setReviewMode("sample");
     setNotice("");
+    setHostedConsent(false);
+    setUnredactedConsent(false);
+    setRequiresUnredactedConsent(false);
   }
 
   function handleRequestChange(value: string) {
@@ -323,13 +344,23 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
     setIsLoading(false);
     setRequest(value);
     setAnalysisResult(null);
+    setAnalysisDisclosure("Deterministic analysis · no hosted AI provider was used.");
     setReviewMode("empty");
     setNotice("");
+    setHostedConsent(false);
+    setUnredactedConsent(false);
+    setRequiresUnredactedConsent(false);
   }
 
   async function handleAnalyze() {
     if (!request.trim()) {
       setNotice("Paste a project request before starting a review.");
+      return;
+    }
+    if (selectedProvider !== "deterministic" && !hostedConsent) {
+      setNotice(
+        `Confirm that you want to send this request to ${selectedProvider === "openai" ? "OpenAI" : "Gemini"} before starting Hosted AI.`,
+      );
       return;
     }
 
@@ -340,12 +371,40 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
     setReviewMode("empty");
     setNotice("");
     try {
-      const response = await fetch("/api/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sourceText }),
-      });
+      const isHosted = selectedProvider !== "deterministic";
+      const response = await fetch(
+        isHosted ? "/api/hosted-analyze" : "/api/analyze",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            isHosted
+              ? {
+                  sourceText,
+                  provider: selectedProvider,
+                  hostedConsent,
+                  unredactedConsent,
+                }
+              : { sourceText },
+          ),
+        },
+      );
       if (runId !== analysisRunId.current) return;
+      if (response.status === 428) {
+        const body: unknown = await response.json();
+        if (
+          typeof body === "object" &&
+          body !== null &&
+          "requiresAdditionalConsent" in body &&
+          body.requiresAdditionalConsent === true
+        ) {
+          setRequiresUnredactedConsent(true);
+          setNotice(
+            "The PII scanner is unavailable. You can explicitly allow this provider to receive the original, unredacted request, or cancel and use deterministic analysis.",
+          );
+          return;
+        }
+      }
       if (!response.ok) {
         setNotice(
           await readApiError(response, "The request could not be analyzed."),
@@ -368,7 +427,28 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
         return;
       }
       setAnalysisResult(checked.value);
+      setRequiresUnredactedConsent(false);
+      const responseRecord: Record<string, unknown> = isRecord(body) ? body : {};
+      if (responseRecord.mode === "hosted") {
+        const providerName = responseRecord.provider === "openai" ? "OpenAI" : "Gemini";
+        setAnalysisDisclosure(
+          responseRecord.disclosure === "unredacted"
+            ? `Unredacted request sent to ${providerName} with your additional consent.`
+            : `Hosted analysis sent to ${providerName} after best-effort PII redaction.`,
+        );
+      } else if (responseRecord.mode === "deterministic-fallback") {
+        setAnalysisDisclosure(
+          typeof responseRecord.notice === "string"
+            ? responseRecord.notice
+            : "Hosted AI was unavailable; deterministic analysis was used.",
+        );
+      } else {
+        setAnalysisDisclosure("Deterministic analysis · no hosted AI provider was used.");
+      }
       setReviewMode("analysis");
+      if (typeof responseRecord.notice === "string") {
+        setNotice(responseRecord.notice);
+      }
       if (checked.warnings.length) {
         setNotice(
           "Some findings could not be verified and were downgraded to Unclear.",
@@ -713,6 +793,71 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
               spellCheck
             />
 
+            <div className={styles.providerControls}>
+              <label className={styles.providerSelectLabel} htmlFor="analysis-provider">
+                Analysis method
+                <select
+                  id="analysis-provider"
+                  className={styles.providerSelect}
+                  value={selectedProvider}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (!isAnalysisProvider(value)) return;
+                    analysisRunId.current += 1;
+                    setIsLoading(false);
+                    setAnalysisResult(null);
+                    setReviewMode("empty");
+                    setAnalysisDisclosure(
+                      "Deterministic analysis · no hosted AI provider was used.",
+                    );
+                    setSelectedProvider(value);
+                    setHostedConsent(false);
+                    setUnredactedConsent(false);
+                    setRequiresUnredactedConsent(false);
+                    setNotice("");
+                  }}
+                >
+                  <option value="deterministic">Deterministic · no hosted AI</option>
+                  <option value="openai">Hosted AI · OpenAI</option>
+                  <option value="gemini">Hosted AI · Gemini</option>
+                </select>
+              </label>
+              {selectedProvider !== "deterministic" && (
+                <div className={styles.consentGroup}>
+                  <label className={styles.consentLabel}>
+                    <input
+                      type="checkbox"
+                      checked={hostedConsent}
+                      onChange={(event) => {
+                        setHostedConsent(event.target.checked);
+                        if (!event.target.checked) setUnredactedConsent(false);
+                      }}
+                    />
+                    <span>
+                      I consent to sending this request to{" "}
+                      {selectedProvider === "openai" ? "OpenAI" : "Google Gemini"}.
+                      BriefReady attempts best-effort PII detection and redaction;
+                      it is not guaranteed and there is no redaction preview.
+                    </span>
+                  </label>
+                  {requiresUnredactedConsent && (
+                    <label className={styles.consentLabel}>
+                      <input
+                        type="checkbox"
+                        checked={unredactedConsent}
+                        disabled={!hostedConsent}
+                        onChange={(event) => setUnredactedConsent(event.target.checked)}
+                      />
+                      <span>
+                        The PII scanner is unavailable. I explicitly consent to
+                        sending the original, unredacted request to this provider.
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
+
             <div className={styles.sourceFooter}>
               <span className={styles.privacyNote}>
                 <span className={styles.lockIcon} aria-hidden="true">
@@ -750,7 +895,9 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
                   </>
                 ) : (
                   <>
-                    Review request
+                    {selectedProvider === "deterministic"
+                      ? "Review request"
+                      : "Review with Hosted AI"}
                     <span aria-hidden="true">→</span>
                   </>
                 )}
@@ -780,7 +927,10 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
             {reviewMode === "sample" ? (
               <SampleReview />
             ) : reviewMode === "analysis" && analysisResult ? (
-              <AnalysisReview result={analysisResult} />
+              <AnalysisReview
+                result={analysisResult}
+                disclosure={analysisDisclosure}
+              />
             ) : (
               <div className={styles.emptyReview}>
                 <div className={styles.emptyGlyph} aria-hidden="true">
@@ -982,7 +1132,13 @@ function SampleReview() {
   );
 }
 
-function AnalysisReview({ result }: { result: AnalysisResult }) {
+function AnalysisReview({
+  result,
+  disclosure,
+}: {
+  result: AnalysisResult;
+  disclosure: string;
+}) {
   const missingCount = result.findings.filter(
     (finding) => finding.status === "missing",
   ).length;
@@ -993,7 +1149,7 @@ function AnalysisReview({ result }: { result: AnalysisResult }) {
         <span className={styles.previewIcon} aria-hidden="true">
           i
         </span>
-        Deterministic analysis · no hosted AI provider was used.
+        {disclosure}
       </div>
 
       <section className={styles.reviewSection} aria-labelledby="details-heading">

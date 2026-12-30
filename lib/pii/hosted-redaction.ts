@@ -20,6 +20,7 @@ export type HostedRedactionResult =
       text: string;
       redactionCounts: Partial<Record<HostedPiiKind, number>>;
       disclosure: "best-effort";
+      unchangedSegments: UnchangedTextSegment[];
     }
   | {
       status: "scanner-unavailable";
@@ -30,6 +31,13 @@ type Span = {
   start: number;
   end: number;
   kind: HostedPiiKind;
+};
+
+export type UnchangedTextSegment = {
+  transformedStart: number;
+  transformedEnd: number;
+  sourceStart: number;
+  sourceEnd: number;
 };
 
 export type NamedEntityRecognizer = (text: string) => RecognizedEntity[];
@@ -90,20 +98,45 @@ function redactSpans(text: string, spans: Span[]): HostedRedactionResult {
   }
 
   const redactionCounts: Partial<Record<HostedPiiKind, number>> = {};
-  let redactedText = text;
-  for (const span of selected.reverse()) {
+  const chunks: string[] = [];
+  const unchangedSegments: UnchangedTextSegment[] = [];
+  let sourceCursor = 0;
+  let transformedCursor = 0;
+  for (const span of selected) {
+    if (span.start > sourceCursor) {
+      const unchanged = text.slice(sourceCursor, span.start);
+      chunks.push(unchanged);
+      unchangedSegments.push({
+        transformedStart: transformedCursor,
+        transformedEnd: transformedCursor + unchanged.length,
+        sourceStart: sourceCursor,
+        sourceEnd: span.start,
+      });
+      transformedCursor += unchanged.length;
+    }
     redactionCounts[span.kind] = (redactionCounts[span.kind] ?? 0) + 1;
-    redactedText =
-      redactedText.slice(0, span.start) +
-      `[REDACTED_${span.kind.toUpperCase()}]` +
-      redactedText.slice(span.end);
+    const placeholder = `[REDACTED_${span.kind.toUpperCase()}]`;
+    chunks.push(placeholder);
+    transformedCursor += placeholder.length;
+    sourceCursor = span.end;
+  }
+  if (sourceCursor < text.length) {
+    const unchanged = text.slice(sourceCursor);
+    chunks.push(unchanged);
+    unchangedSegments.push({
+      transformedStart: transformedCursor,
+      transformedEnd: transformedCursor + unchanged.length,
+      sourceStart: sourceCursor,
+      sourceEnd: text.length,
+    });
   }
 
   return {
     status: "redacted",
-    text: redactedText,
+    text: chunks.join(""),
     redactionCounts,
     disclosure: "best-effort",
+    unchangedSegments,
   };
 }
 
