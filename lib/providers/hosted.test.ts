@@ -43,7 +43,7 @@ describe("runHostedProvider (Gemini)", () => {
     const requestBody = JSON.parse(String(init?.body));
 
     expect(fetcher.mock.calls[0][0]).toBe(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent",
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
     );
     expect(requestBody).toMatchObject({
       generationConfig: {
@@ -79,7 +79,7 @@ describe("runHostedProvider (Gemini)", () => {
       fetcher.mock.calls.every(
         ([url]) =>
           url ===
-          "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent",
+          "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
       ),
     ).toBe(true);
   });

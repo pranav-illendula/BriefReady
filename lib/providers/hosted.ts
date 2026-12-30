@@ -160,7 +160,7 @@ export async function runHostedProvider(
 
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) throw new HostedProviderError("missing_api_key");
-  const model = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash-lite";
+  const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
   const response = await requestWithRetry(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
     {
