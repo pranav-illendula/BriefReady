@@ -7,11 +7,11 @@ export const metadata: Metadata = {
     "Turn a project request into a clear, reviewable brief with source-backed details.",
 };
 
-const themeInitScript = `try{if(window.localStorage.getItem("briefready:theme")==="light"){document.documentElement.dataset.theme="light"}}catch{}`;
+const themeInitScript = `try{if(window.localStorage.getItem("briefready:theme")==="dark"){document.documentElement.dataset.theme="dark"}}catch{}`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" data-theme="dark" suppressHydrationWarning>
+    <html lang="en" data-theme="light" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>

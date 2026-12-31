@@ -136,7 +136,7 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
     "Deterministic analysis · no hosted AI provider was used.",
   );
   const [selectedProvider, setSelectedProvider] =
-    useState<AnalysisProvider>("deterministic");
+    useState<AnalysisProvider>("gemini");
   const [hostedConsent, setHostedConsent] = useState(false);
   const [unredactedConsent, setUnredactedConsent] = useState(false);
   const [requiresUnredactedConsent, setRequiresUnredactedConsent] = useState(false);
@@ -146,7 +146,7 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
   const [localProgress, setLocalProgress] = useState(0);
   const [localStatusText, setLocalStatusText] = useState("");
   const [localSupportReason, setLocalSupportReason] = useState("");
-  const [theme, setTheme] = useState<ThemeMode>("dark");
+  const [theme, setTheme] = useState<ThemeMode>("light");
   const [requestError, setRequestError] = useState("");
   const [notice, setNotice] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -177,9 +177,9 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
         return;
       }
     } catch {
-      // Ignore storage access errors; default stays dark.
+      // Ignore storage access errors; default stays light.
     }
-    document.documentElement.dataset.theme = "dark";
+    document.documentElement.dataset.theme = "light";
   }, []);
 
   useEffect(() => {
@@ -1131,9 +1131,9 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
                     setNotice("");
                   }}
                 >
-                  <option value="deterministic">Deterministic · no hosted AI</option>
-                  <option value="local">Local AI · Browser WebGPU</option>
                   <option value="gemini">Hosted AI · Gemini</option>
+                  <option value="local">Local AI · Browser WebGPU</option>
+                  <option value="deterministic">Deterministic · no hosted AI</option>
                 </select>
               </label>
               {selectedProvider === "gemini" && (
@@ -1191,10 +1191,14 @@ export function BriefWorkspace({ initialUser = null }: BriefWorkspaceProps) {
                       run in Local AI mode.
                     </span>
                   </label>
-                  <p className={styles.localStatusText}>
-                    Recommended: a dedicated GPU for reliable speed and
-                    stability. Integrated graphics may run significantly slower
-                    or run out of memory.
+                  <p className={styles.localWarningText} role="note">
+                    Performance notice: Local WebGPU processing speed depends on
+                    your device&apos;s hardware. A dedicated GPU is recommended;
+                    integrated graphics may run significantly slower or exhaust
+                    memory. If WebGPU is unavailable, inference fails, or the
+                    output does not meet verification checks, BriefReady will
+                    automatically fall back to in-browser deterministic
+                    analysis without sending any data to a server.
                   </p>
                   <div className={styles.localModelActions}>
                     <button

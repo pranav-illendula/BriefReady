@@ -28,7 +28,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Request analysis and privacy
 
-The **Analysis method** defaults to deterministic processing, which sends the request only to BriefReady's `/api/analyze` endpoint and does not call an external model.
+The **Analysis method** defaults to **Hosted AI (Google Gemini)**, which still requires explicit consent before any request text is sent. Users can switch to **Deterministic** (BriefReady's `/api/analyze` endpoint, no external model) or **Local AI (Browser WebGPU)** at any time.
 
 - **Local AI (Browser WebGPU, optional):** Targets desktop Chrome/Edge on Windows and requires opting in to downloading `Llama-3.2-3B-Instruct-q4f16_1-MLC` (~2.3 GB VRAM). Request text stays strictly in the browser — it is never sent to a server and never passes through the Hosted-mode PII scanner. Local outputs must pass the citation-validity (>= 95%) and zero-unsupported-Confirmed gate; if WebGPU is unavailable, download/inference fails, or the gate rejects the output, BriefReady falls back to in-browser deterministic analysis.
 - **Hosted AI (Google Gemini):** Requires a fresh, explicit consent before the request is sent. The consent names Google Gemini and discloses best-effort PII redaction (patterns plus named-entity recognition), with no preview and no guarantee of anonymization. If the scanner fails, no provider request is made unless the user separately consents to unredacted pass-through.

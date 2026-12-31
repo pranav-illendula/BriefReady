@@ -34,6 +34,9 @@ describe("BriefWorkspace", () => {
     fireEvent.change(screen.getByLabelText("Paste a project request"), {
       target: { value: "Build a modern website quickly." },
     });
+    fireEvent.change(screen.getByLabelText("Analysis method"), {
+      target: { value: "deterministic" },
+    });
     fireEvent.click(screen.getByRole("button", { name: /review request/i }));
 
     expect(
@@ -94,7 +97,7 @@ describe("BriefWorkspace", () => {
     expect(textarea).toHaveAttribute("name", "projectRequest");
 
     // Empty input
-    fireEvent.click(screen.getByRole("button", { name: /review request/i }));
+    fireEvent.click(screen.getByRole("button", { name: /review with hosted ai/i }));
     const error = screen.getByRole("alert");
     expect(error).toHaveTextContent("Please enter a brief before analyzing.");
     expect(error).toHaveAttribute("id", "project-request-error");
@@ -106,7 +109,7 @@ describe("BriefWorkspace", () => {
 
     // User enters whitespace-only input (spaces, tabs, newlines) -> still invalid
     fireEvent.change(textarea, { target: { value: "   \t\n  " } });
-    fireEvent.click(screen.getByRole("button", { name: /review request/i }));
+    fireEvent.click(screen.getByRole("button", { name: /review with hosted ai/i }));
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Please enter a brief before analyzing.",
     );
@@ -120,7 +123,7 @@ describe("BriefWorkspace", () => {
     expect(textarea).toHaveAttribute("aria-invalid", "false");
 
     // Trigger again, then enter valid text -> validation message disappears
-    fireEvent.click(screen.getByRole("button", { name: /review request/i }));
+    fireEvent.click(screen.getByRole("button", { name: /review with hosted ai/i }));
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Please enter a brief before analyzing.",
     );
@@ -151,7 +154,7 @@ describe("BriefWorkspace", () => {
 
     assertUniqueIdsAndNames();
     fireEvent.change(screen.getByLabelText("Analysis method"), {
-      target: { value: "gemini" },
+      target: { value: "deterministic" },
     });
     assertUniqueIdsAndNames();
     fireEvent.change(screen.getByLabelText("Analysis method"), {
@@ -160,19 +163,17 @@ describe("BriefWorkspace", () => {
     assertUniqueIdsAndNames();
   });
 
-  it("requires Gemini-specific consent before sending a hosted request and excludes OpenAI", () => {
+  it("defaults to Hosted AI (Gemini), requires consent before sending, and excludes OpenAI", () => {
     const fetchMock = vi.spyOn(globalThis, "fetch");
     render(<BriefWorkspace />);
 
+    expect(screen.getByLabelText("Analysis method")).toHaveValue("gemini");
     expect(
       screen.queryByRole("option", { name: /openai/i }),
     ).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Paste a project request"), {
       target: { value: "Build a website." },
-    });
-    fireEvent.change(screen.getByLabelText("Analysis method"), {
-      target: { value: "gemini" },
     });
     fireEvent.click(screen.getByRole("button", { name: /review with hosted ai/i }));
 
@@ -191,14 +192,16 @@ describe("BriefWorkspace", () => {
     expect(signInButton).toBeInTheDocument();
     expect(screen.getByLabelText("Paste a project request")).toHaveValue("");
 
-    const toggle = screen.getByRole("button", { name: "Switch to light mode" });
-    fireEvent.click(toggle);
     expect(document.documentElement.dataset.theme).toBe("light");
-    expect(window.localStorage.getItem("briefready:theme")).toBe("light");
 
-    fireEvent.click(screen.getByRole("button", { name: "Switch to dark mode" }));
+    const toggle = screen.getByRole("button", { name: "Switch to dark mode" });
+    fireEvent.click(toggle);
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(window.localStorage.getItem("briefready:theme")).toBe("dark");
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch to light mode" }));
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(window.localStorage.getItem("briefready:theme")).toBe("light");
   });
 
   it("requires opt-in consent for Local AI and falls back in-browser with zero fetch calls when WebGPU is unavailable", async () => {
@@ -212,7 +215,10 @@ describe("BriefWorkspace", () => {
       target: { value: "local" },
     });
     expect(
-      screen.getByText(/dedicated GPU for reliable speed and stability/i),
+      screen.getByText(/processing speed depends on your device's hardware/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/automatically fall back to in-browser deterministic analysis/i),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /review with local ai/i }));
 
@@ -320,6 +326,9 @@ describe("BriefWorkspace", () => {
     fireEvent.change(screen.getByLabelText("Paste a project request"), {
       target: { value: "Build a modern website quickly." },
     });
+    fireEvent.change(screen.getByLabelText("Analysis method"), {
+      target: { value: "deterministic" },
+    });
     fireEvent.click(screen.getByRole("button", { name: /review request/i }));
     await screen.findByText("Deterministic analysis · no hosted AI provider was used.");
 
@@ -403,6 +412,9 @@ describe("BriefWorkspace", () => {
     fireEvent.change(screen.getByLabelText("Paste a project request"), {
       target: { value: "Build a website." },
     });
+    fireEvent.change(screen.getByLabelText("Analysis method"), {
+      target: { value: "deterministic" },
+    });
     fireEvent.click(screen.getByRole("button", { name: /review request/i }));
     await screen.findByText("Deterministic analysis · no hosted AI provider was used.");
 
@@ -481,6 +493,9 @@ describe("BriefWorkspace", () => {
 
     fireEvent.change(screen.getByLabelText("Paste a project request"), {
       target: { value: "Build a modern website quickly." },
+    });
+    fireEvent.change(screen.getByLabelText("Analysis method"), {
+      target: { value: "deterministic" },
     });
     fireEvent.click(screen.getByRole("button", { name: /review request/i }));
     await screen.findByText("Deterministic analysis · no hosted AI provider was used.");
